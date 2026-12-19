@@ -20,7 +20,8 @@ _Nothing yet._
 ### Added
 
 - Initial release of the production channel — promoted from
-  `arcane_dev/` **0.1.0-dev**, **0.1.1-dev** + **0.1.2-dev**.
+  `arcane_dev/` **0.1.0-dev**, **0.1.1-dev**, **0.1.2-dev** +
+  **0.1.3-dev**.
 - Packaging of upstream [Arcane](https://github.com/getarcaneapp/arcane)
   **v3.4.1** (official binary copied unmodified from
   `ghcr.io/getarcaneapp/manager:v3.4.1`; UI embedded, no build needed).
@@ -40,11 +41,14 @@ _Nothing yet._
 - s6-overlay v3 native longrun service (SIGTERM delivered on stop,
   `timeout-stop` 15000 ms, under the add-on `timeout: 30`).
 - Options: `log_level` (mapped to `ARCANE_LOG_LEVEL`, HA `warning` →
-  Arcane `warn`), `app_url` (→ `ARCANE_APP_URL`) and `admin_password`
+  Arcane `warn`), `app_url` (→ `ARCANE_APP_URL`), `admin_password`
   (→ `ARCANE_DEFAULT_ADMIN_PASSWORD`; when set, the initial `arcane`
   admin is created with it on first start and no
   `initial-admin-password` file is generated; Arcane's default policy
-  enforced: ≥ 12 chars, upper/lower/digit/symbol).
+  enforced: ≥ 12 chars, upper/lower/digit/symbol) and `ha_docker_access`
+  (→ `ARCANE_LOCAL_DOCKER_ENABLED`, **false by default**: the local Home
+  Assistant Docker environment is disabled until explicitly enabled;
+  remote environments only).
 - Multi-arch images aarch64 / amd64 / armv7 (armv7 included because
   upstream publishes linux/arm/v7; i386 is not published upstream).
 - CI: per-arch builds with Cosign keyless signing, multi-arch manifest,

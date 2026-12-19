@@ -39,6 +39,14 @@
 #     upper/lower/digit/symbol — also enforced by the run script with an
 #     explicit error message. When the option is empty, Arcane generates
 #     a random password into /app/data (symlinked to /data).
+#   - Runtime opt-in: the ha_docker_access option (default FALSE) governs
+#     whether Arcane may USE the mounted socket for the LOCAL environment
+#     (upstream ARCANE_LOCAL_DOCKER_ENABLED). When false, Arcane refuses
+#     every call to the local socket (ErrLocalDockerDisabled) and only
+#     remote environments can be managed. The socket itself remains
+#     mounted (docker_api is a static manifest permission), so this
+#     toggle guards against accidental management — it is not a
+#     container-escape boundary.
 #   - No ingress: upstream Arcane does not support serving the UI under a
 #     base path (getarcaneapp/arcane#4073), so the add-on is exposed on a
 #     direct port instead. The watchdog probes Arcane's /api/health.
@@ -47,7 +55,7 @@
 #   https://developers.home-assistant.io/docs/add-ons/configuration
 
 name: Arcane (Dev)
-version: "0.1.2-dev"
+version: "0.1.3-dev"
 slug: arcane_dev
 description: >-
   DEVELOPMENT channel of the Arcane Docker management add-on. Same packaging
@@ -78,7 +86,9 @@ options:
   log_level: "info"
   app_url: ""
   admin_password: ""
+  ha_docker_access: false
 schema:
   log_level: list(trace|debug|info|warning|error)
   app_url: str?
   admin_password: password?
+  ha_docker_access: bool

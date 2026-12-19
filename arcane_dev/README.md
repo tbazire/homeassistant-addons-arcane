@@ -106,6 +106,7 @@ Arcane creates an initial admin user on first start:
 | `log_level` | `info` | Add-on and Arcane log verbosity (`trace` … `error`). |
 | `app_url` | *(empty)* | Public URL when Arcane is **not** reached through `http://host:3552` (e.g. behind a reverse proxy). Passed to Arcane as `ARCANE_APP_URL`. Leave empty for normal direct access. |
 | `admin_password` | *(empty)* | Initial password of the default `arcane` admin, applied on **first start only** (empty database). Passed to Arcane as `ARCANE_DEFAULT_ADMIN_PASSWORD`; when set, no `initial-admin-password` file is generated. Policy: ≥ 12 chars, upper/lower/digit/symbol. |
+| `ha_docker_access` | `false` | **Opt-in guard.** When **false** (default), Arcane only manages **remote** Docker environments (Arcane agents on other hosts) and cannot touch this Home Assistant box (`ARCANE_LOCAL_DOCKER_ENABLED=false`). Set to **true** to let Arcane manage this box's containers — including system ones. Applies after an add-on restart. |
 
 **Note — no Home Assistant ingress (yet):** upstream Arcane does not support
 serving the UI under a base path
@@ -123,6 +124,13 @@ base-path support, the ingress will be added to this add-on.
   container boundary + a **custom AppArmor profile** (`apparmor.txt`) that
   scopes file/network access (including the socket) and denies writes to
   `/proc` and `/sys`.
+- Managing the **Home Assistant Docker environment is opt-in**: the
+  `ha_docker_access` option defaults to **false**, and Arcane then refuses
+  every call to the local socket (upstream `ARCANE_LOCAL_DOCKER_ENABLED=false`)
+  — the add-on can administer remote Docker hosts only. Note: the socket
+  remains mounted in the container (`docker_api` is a static permission);
+  the toggle guards against accidental management, it is not a container
+  boundary.
 - No secrets ship in this repository: the encryption key is generated on
   first start and persisted locally; the initial admin password comes from
   the `admin_password` option (stored by the Supervisor, masked in the UI)

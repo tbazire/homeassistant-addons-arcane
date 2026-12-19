@@ -33,12 +33,18 @@ Legend: `[ ]` to do · `[x]` done · `[!]` skipped (justify below).
 ## 3. Login & accounts
 
 - [ ] UI reachable on http://\<ha-ip\>:3552 ("Open Web UI" button works)
-- [ ] Initial login `arcane` + password from the add-on data folder
-- [ ] Forced password change at first sign-in completes
+- [ ] Initial login `arcane` + the `admin_password` option value (or the
+      add-on data folder file when the option is empty)
+- [ ] Password change from Arcane's user settings completes
 - [ ] New credentials persist across add-on restart
 
 ## 4. Docker management (the reason for docker_api)
 
+- [ ] With `ha_docker_access` **false** (default): the local environment
+      is disabled in Arcane (no container listing/actions) — the opt-in
+      guard works
+- [ ] Set `ha_docker_access` to **true** and restart the add-on (this
+      section requires the local environment)
 - [ ] Arcane lists all containers: `homeassistant`, `supervisor`, add-ons
 - [ ] Container detail pages open; logs readable
 - [ ] Starting/stopping a NON-system test container works
@@ -54,6 +60,7 @@ Legend: `[ ]` to do · `[x]` done · `[!]` skipped (justify below).
 
 - [ ] `dmesg` shows no AppArmor denials in normal use
 - [ ] Encryption key never appears in logs
+- [ ] `admin_password` never appears in the add-on logs
 - [ ] No secrets in the repository / in the image
 
 ## 7. Release only (tag v*)

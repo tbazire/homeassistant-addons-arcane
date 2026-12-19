@@ -14,6 +14,24 @@ bumps — before they are promoted to stable.
 
 _Nothing yet._
 
+## [0.1.3-dev] - 2026-12-19
+
+### Added
+
+- New **`ha_docker_access`** option, **false by default**: explicit
+  opt-in for managing THIS Home Assistant box's Docker environment.
+  With the option off, Arcane runs with upstream
+  `ARCANE_LOCAL_DOCKER_ENABLED=false` and refuses every call to the
+  local socket (`ErrLocalDockerDisabled`) — the UI then targets remote
+  environments only (Arcane agents on other hosts), so the add-on can
+  administer Docker hosts other than Home Assistant without touching
+  the box. With the option on, a startup warning is logged: Arcane may
+  manage ALL containers of the box (core, supervisor, add-ons).
+- Note: `docker_api` still mounts the socket into the container (static
+  manifest permission that cannot be conditional) — the toggle is an
+  application-level guard against accidental management, not a
+  container boundary.
+
 ## [0.1.2-dev] - 2026-12-19
 
 ### Added

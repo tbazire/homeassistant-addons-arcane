@@ -153,6 +153,10 @@ def main():
           "default admin_password is empty (no pre-set admin credential)")
     check(str(schema.get("admin_password", "")).startswith("password"),
           "admin_password schema uses the masked 'password' type")
+    check(options.get("ha_docker_access") is False,
+          "default ha_docker_access is false (HA Docker environment is opt-in)")
+    check(str(schema.get("ha_docker_access", "")).startswith("bool"),
+          "ha_docker_access schema uses the 'bool' type")
 
     # -- Repository LICENSE ---------------------------------------------------
     check((repo_root / "LICENSE").is_file(), "LICENSE exists at the repository root")

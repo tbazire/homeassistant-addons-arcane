@@ -27,3 +27,12 @@ configuration:
       default policy: at least 12 characters with an uppercase letter, a
       lowercase letter, a digit and a symbol. Leave empty to get the
       generated-file flow instead.
+  ha_docker_access:
+    name: Access the Home Assistant Docker environment
+    description: >-
+      OFF by default. When off, Arcane can only manage REMOTE Docker
+      environments (Arcane agents on other hosts) and will not touch this
+      Home Assistant box at all. Turn ON only if you want Arcane to manage
+      the containers of THIS box (Home Assistant core, supervisor and
+      add-ons) — it can then start, stop or remove any of them, including
+      system containers. Applies after an add-on restart.

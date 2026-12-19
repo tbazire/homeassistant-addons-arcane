@@ -80,6 +80,23 @@ main() {
         export ARCANE_DEFAULT_ADMIN_PASSWORD="${admin_password}"
         bashio::log.info "admin_password set: initial-admin-password file will not be generated (applies on first start only)"
     fi
+    # Access to the Home Assistant Docker environment (the local socket).
+    # OFF by default: with upstream ARCANE_LOCAL_DOCKER_ENABLED=false the
+    # app refuses every call to the local socket (ErrLocalDockerDisabled)
+    # and the UI targets REMOTE environments only — the add-on can then
+    # manage Docker hosts other than this box. Turn the option on to
+    # manage THIS Home Assistant box's containers (explicit opt-in).
+    # NB: docker_api still mounts the socket into the container (static
+    # manifest permission, cannot be conditional) — this toggle is an
+    # application-level guard against accidental management, NOT a
+    # container boundary.
+    if bashio::config.true 'ha_docker_access'; then
+        export ARCANE_LOCAL_DOCKER_ENABLED=true
+        bashio::log.warning "ha_docker_access is ON: Arcane may manage ALL containers of this Home Assistant box (core, supervisor, add-ons). Never stop/remove system containers from it."
+    else
+        export ARCANE_LOCAL_DOCKER_ENABLED=false
+        bashio::log.info "ha_docker_access is OFF: the local Home Assistant Docker environment is disabled; only remote environments can be managed"
+    fi
     # Timezone: bashio resolves the host zone through the Supervisor
     # (bashio::info.timezone). A failed resolution must NOT export an empty
     # TZ — $TZ="" makes the Go runtime force UTC. Without TZ at all,
