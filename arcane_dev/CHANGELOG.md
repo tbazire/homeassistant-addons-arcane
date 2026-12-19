@@ -14,6 +14,21 @@ bumps — before they are promoted to stable.
 
 _Nothing yet._
 
+## [0.1.2-dev] - 2026-12-19
+
+### Added
+
+- New **`admin_password`** option: sets the initial password of the
+  default `arcane` administrator (exported as
+  `ARCANE_DEFAULT_ADMIN_PASSWORD`). When set, Arcane no longer generates
+  the `initial-admin-password` file inside the data directory — the
+  password is chosen directly in the add-on configuration panel (masked
+  `password` field). Applied on first start only (empty database);
+  Arcane's default policy is enforced both upstream and by the `run`
+  script with an explicit error message: at least 12 characters with an
+  uppercase letter, a lowercase letter, a digit and a symbol. Leave empty
+  to keep the previous generated-file flow.
+
 ## [0.1.1-dev] - 2026-12-19
 
 ### Fixed

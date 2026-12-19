@@ -18,3 +18,12 @@ configuration:
       the default http://host:3552 (e.g. "https://arcane.example.com"
       behind a reverse proxy). Passed to Arcane as ARCANE_APP_URL and used
       to generate absolute links. Leave empty for normal direct access.
+  admin_password:
+    name: Admin password (recommended)
+    description: >-
+      Password of the default "arcane" administrator, applied on FIRST
+      start only (empty database). Setting it here avoids hunting for the
+      auto-generated initial-admin-password file. Must satisfy Arcane's
+      default policy: at least 12 characters with an uppercase letter, a
+      lowercase letter, a digit and a symbol. Leave empty to get the
+      generated-file flow instead.

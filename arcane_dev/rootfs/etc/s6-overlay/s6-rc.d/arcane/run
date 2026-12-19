@@ -61,6 +61,25 @@ main() {
         app_url="$(bashio::config 'app_url')"
         export ARCANE_APP_URL="${app_url}"
     fi
+    # Initial admin password: when provided, Arcane bootstraps the default
+    # 'arcane' admin with it and does NOT generate the
+    # initial-admin-password file. Only consumed on first start (empty
+    # database). Fail fast on Arcane's DEFAULT policy (settings model:
+    # authPasswordMinLength=12, upper/lower/digit/symbol all required)
+    # instead of letting Arcane error out mid-bootstrap.
+    if bashio::config.has_value 'admin_password'; then
+        local admin_password
+        admin_password="$(bashio::config 'admin_password')"
+        if [ "${#admin_password}" -lt 12 ] \
+            || ! printf '%s' "${admin_password}" | LC_ALL=C grep -q '[A-Z]' \
+            || ! printf '%s' "${admin_password}" | LC_ALL=C grep -q '[a-z]' \
+            || ! printf '%s' "${admin_password}" | LC_ALL=C grep -q '[0-9]' \
+            || ! printf '%s' "${admin_password}" | LC_ALL=C grep -q '[^A-Za-z0-9]'; then
+            bashio::exit.nok "admin_password does not meet Arcane's default password policy: >= 12 characters with an uppercase letter, a lowercase letter, a digit and a symbol"
+        fi
+        export ARCANE_DEFAULT_ADMIN_PASSWORD="${admin_password}"
+        bashio::log.info "admin_password set: initial-admin-password file will not be generated (applies on first start only)"
+    fi
     # Timezone: bashio resolves the host zone through the Supervisor
     # (bashio::info.timezone). A failed resolution must NOT export an empty
     # TZ — $TZ="" makes the Go runtime force UTC. Without TZ at all,

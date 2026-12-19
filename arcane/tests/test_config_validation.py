@@ -149,6 +149,10 @@ def main():
     check(options.get("log_level") in {"trace", "debug", "info", "warning", "error"},
           "default log_level is a valid level")
     check(options.get("app_url") == "", "default app_url is empty (direct access)")
+    check(options.get("admin_password") == "",
+          "default admin_password is empty (no pre-set admin credential)")
+    check(str(schema.get("admin_password", "")).startswith("password"),
+          "admin_password schema uses the masked 'password' type")
 
     # -- Repository LICENSE ---------------------------------------------------
     check((repo_root / "LICENSE").is_file(), "LICENSE exists at the repository root")
