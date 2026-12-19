@@ -14,6 +14,18 @@ bumps — before they are promoted to stable.
 
 _Nothing yet._
 
+## [0.1.1-dev] - 2026-12-19
+
+### Fixed
+
+- Startup crash (`bashio::timezone: command not found`): the s6 service
+  script called a bashio function that does not exist; under `set -e` the
+  error killed the service before Arcane could start. The correct
+  `bashio::info.timezone` (host zone resolved through the Supervisor) is
+  now used. A failed resolution no longer exports an empty `TZ` — in the
+  Go runtime `$TZ=""` forces UTC, whereas no `TZ` at all follows
+  `/etc/localtime` (mounted from the host).
+
 ## [0.1.0-dev] - 2026-12-19
 
 ### Added

@@ -20,7 +20,7 @@ _Nothing yet._
 ### Added
 
 - Initial release of the production channel — promoted from
-  `arcane_dev/` **0.1.0-dev**.
+  `arcane_dev/` **0.1.0-dev** + **0.1.1-dev**.
 - Packaging of upstream [Arcane](https://github.com/getarcaneapp/arcane)
   **v3.4.1** (official binary copied unmodified from
   `ghcr.io/getarcaneapp/manager:v3.4.1`; UI embedded, no build needed).
@@ -46,6 +46,14 @@ _Nothing yet._
 - CI: per-arch builds with Cosign keyless signing, multi-arch manifest,
   GitHub release wired to this changelog, static config validation tests,
   yamllint + shellcheck + SPDX header checks.
+
+### Fixed
+
+- s6 service script called the nonexistent `bashio::timezone` function,
+  crashing the add-on at startup (`command not found` under `set -e`).
+  Now uses `bashio::info.timezone` (host zone via the Supervisor) and
+  never exports an empty `TZ` (Go would force UTC; without `TZ` Arcane
+  follows `/etc/localtime`, mounted from the host).
 
 ### Notes
 
