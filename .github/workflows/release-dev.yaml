@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tommy Bazire
+#
+# Workflow: GitHub Release for the arcane_dev (development) add-on.
+#
+# The DEV pendant of release.yaml — the two are isolated by tag patterns
+# (dev-v* vs v*). The Docker image itself is built and published by
+# build-dev.yaml; this workflow only manages the GitHub Release object,
+# with the body extracted from arcane_dev/CHANGELOG.md.
+#
+# Versioning convention (must stay in sync with build-dev.yaml,
+# arcane_dev/config.yaml and the CHANGELOG):
+#   git tag dev-vX.Y.Z  ->  version X.Y.Z-dev
+#
+# Dev releases are ALWAYS prereleases.
+
+name: Release (Dev)
+
+on:
+  push:
+    tags: ["dev-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Release arcane_dev
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version and extract changelog section
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#dev-v}-dev"
+          notes="$(awk -v ver="${version}" \
+            '$0 ~ "^## \\[" ver "\\]" { found = 1; next }
+             found && /^## / { exit }
+             found { print }' arcane_dev/CHANGELOG.md)"
+          if [ -z "${notes}" ]; then
+            notes="(No changelog entry found for ${version})"
+          fi
+          printf '%s\n' "${notes}" > "${RUNNER_TEMP}/release-notes.md"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "arcane_dev v${{ steps.meta.outputs.version }}"
+          body_path: ${{ runner.temp }}/release-notes.md
+          prerelease: true
+          draft: false
+          generate_release_notes: false

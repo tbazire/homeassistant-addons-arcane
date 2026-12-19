@@ -1,0 +1,71 @@
+NOTICE
+======
+
+This repository (the "Packaging") contains Home Assistant add-ons that
+package the Arcane project for Home Assistant OS / Supervised installations.
+
+1. Arcane (packaged software)
+
+   The add-on Dockerfiles copy the official, unmodified Arcane manager
+   binary from the upstream container image published by the Arcane
+   project:
+
+       https://github.com/getarcaneapp/arcane
+       image: ghcr.io/getarcaneapp/manager (tag pinned via
+              ARCANE_UPSTREAM_VERSION in each add-on's Dockerfile)
+
+   Copyright (c) the Arcane contributors.
+   License: BSD-3-Clause.
+
+   BSD 3-Clause License:
+
+       Redistribution and use in source and binary forms, with or without
+       modification, are permitted provided that the following conditions
+       are met:
+
+       1. Redistributions of source code must retain the above copyright
+          notice, this list of conditions and the following disclaimer.
+
+       2. Redistributions in binary form must reproduce the above copyright
+          notice, this list of conditions and the following disclaimer in
+          the documentation and/or other materials provided with the
+          distribution.
+
+       3. Neither the name of the copyright holder nor the names of its
+          contributors may be used to endorse or promote products derived
+          from this software without specific prior written permission.
+
+       THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+       "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+       LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+       FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+       COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+       INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+       BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+       LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+       CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+       LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+       ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+       POSSIBILITY OF SUCH DAMAGE.
+
+2. Packaging
+
+   All other files in this repository (add-on manifests, Dockerfiles,
+   service scripts, AppArmor profiles, translations, tests, documentation)
+   are original work by Tommy Bazire, licensed under the Apache License,
+   Version 2.0 (see LICENSE).
+
+3. Trademarks
+
+   The name "Arcane" and the Arcane logo belong to their respective owners
+   and are used in this repository solely to identify the packaged
+   software. They are not covered by the Packaging license. The add-on
+   icon/logo files reproduce the upstream project's branding for
+   identification purposes only.
+
+4. Image signing
+
+   The add-on container images published by this repository are signed
+   with Sigstore Cosign (keyless, GitHub Actions OIDC). Upstream Arcane
+   images are likewise signed upstream; the pinned upstream image tag is
+   recorded in each add-on's Dockerfile and CHANGELOG.

@@ -1,0 +1,196 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-FileCopyrightText: 2026 Tommy Bazire -->
+
+# Arcane (Dev) — Technical documentation
+
+Technical documentation for integrators and contributors. End-user
+instructions live in [README.md](README.md).
+
+## Architecture
+
+The add-on is a single s6-overlay v3 **longrun** service supervising the
+official Arcane manager binary — nothing else runs in the container:
+
+```text
+Home Assistant Supervisor
+        │ mounts
+        │  ├─ /data                    (add-on data volume, rw)
+        │  └─ /var/run/docker.sock     (docker_api, root-only)
+        ▼
+s6-overlay v3 (/init, root)  —  base: ghcr.io/home-assistant/<arch>-base:3.21
+        └─ s6-rc: arcane (longrun, timeout-stop 15000 ms)
+                └─ run (with-contenv bashio)
+                        ├─ prepares /data layout, generates encryption key
+                        ├─ exports ARCANE_* environment variables
+                        └─ exec /usr/local/bin/arcane   (root, PUID/PGID=0)
+                                ├─ HTTP listener 0.0.0.0:3552 (UI + REST API)
+                                └─ Docker Engine API over /var/run/docker.sock
+```
+
+The Arcane binary is the **official upstream release**, copied unmodified
+from `ghcr.io/getarcaneapp/manager:${ARCANE_UPSTREAM_VERSION}`:
+
+- fully static Go binary (CGO_ENABLED=0) — runs as-is on the musl-based
+  HA base;
+- the SvelteKit UI is **embedded** in the binary (upstream `go:embed`),
+  so the image needs no frontend assets;
+- upstream images are distroless (no shell), which is why we copy the
+  binary into the HA base instead of reusing their image directly: we need
+  a shell + bashio to read options, generate the encryption key and
+  integrate with the Supervisor.
+
+### Runtime dependencies added on the HA base
+
+`ca-certificates` (outbound TLS), `tzdata` (IANA zone resolution) and
+`git` (only needed if Arcane shells out for git operations — harmless
+otherwise; upstream Arcane itself documents git-based stack deployments).
+
+## Data layout
+
+Arcane resolves **all** of its state against `/app/data`. Upstream offers
+no variable to move that path, so the Dockerfile creates
+`/app/data → /data` (symlink). `/data` is the Supervisor-mounted add-on
+data volume, which Home Assistant includes in its backups.
+
+| Path | Content |
+|------|---------|
+| `/data/arcane.db` | SQLite database (WAL) — containers metadata, users, secrets |
+| `/data/initial-admin-password` | One-time initial admin password (removed by Arcane after first sign-in/password change) |
+| `/data/projects/` | Deployed Compose stacks (`ARCANE_PROJECTS_DIRECTORY` default) |
+| `/data/git/` | Git work dir for stack repositories (`ARCANE_GIT_WORK_DIR`) |
+| `/data/backups/` | Volume backups created from Arcane |
+| `/data/secrets/encryption.key` | Arcane encryption key — generated on first start, 0600 |
+| `/data/options.json` | Add-on options, written by the Supervisor (0600 root) |
+
+### Encryption key
+
+`ARCANE_ENCRYPTION_KEY` is **mandatory** upstream (passphrase ≥ 32
+characters). The `run` script generates 48 alphanumeric characters from
+`/dev/urandom` on first start, persists them at
+`/data/secrets/encryption.key` (0600) and exports the variable.
+
+Consequences:
+
+- **Back up `/data` as a whole.** Restoring the database without the key
+  (or the key without the database) makes stored secrets undecryptable;
+  registry credentials would then need to be re-entered.
+- The key is never logged, never leaves the box, and never appears in this
+  repository.
+
+## Environment mapping
+
+| Add-on option | Environment variable | Notes |
+|---------------|----------------------|-------|
+| `log_level` | `ARCANE_LOG_LEVEL` | HA `warning` → Arcane `warn` |
+| `app_url` | `ARCANE_APP_URL` | Only exported when non-empty |
+| *(fixed)* | `ARCANE_PORT=3552` | Upstream default, matches the port mapping |
+| *(fixed)* | `ARCANE_ENVIRONMENT=production`, `ARCANE_IN_CONTAINER=true` | Upstream image defaults |
+| *(fixed)* | `PUID=0`, `PGID=0` | Keep root: the Docker socket is root-only |
+| *(fixed)* | `TZ` | `bashio::timezone` |
+| *(generated)* | `ARCANE_ENCRYPTION_KEY` | See above |
+
+Everything else is left at upstream defaults on purpose (minimal surface,
+upstream-comparable behavior).
+
+## Lifecycle
+
+### Start
+
+1. s6-overlay boots (root), mounts are ready, `legacy-cont-init` ran.
+2. `run` creates `/data/{projects,git,backups,secrets}`, generates the
+   encryption key if missing, exports the environment, then `exec`s the
+   binary.
+3. Arcane runs its database migrations (first start takes a few seconds —
+   hence add-on `timeout: 30`) and writes `initial-admin-password` on an
+   empty database.
+4. The UI is served on port 3552; the Supervisor's `watchdog` probes
+   `/api/health`.
+
+### Stop (SIGTERM from HA)
+
+s6-rc sends SIGTERM to the service process (native longrun supervision,
+like the eebus_bridge add-on). `timeout-stop: 15000` gives Arcane a 15 s
+graceful-shutdown budget — comfortably above its SQLite checkpoint work —
+while staying under the add-on `timeout: 30`, so HA never flags the add-on
+as errored on shutdown. A SIGKILL fallback still applies if the process
+ignores SIGTERM.
+
+### Crash
+
+s6-rc restarts the service automatically. If Arcane exits repeatedly the
+Supervisor eventually reports the add-on as failed; the watchdog health
+probe (`/api/health`) also catches a hung process.
+
+## Security review
+
+Threat model: an attacker who can reach Arcane's UI can manage every
+container of the Home Assistant box. The controls below scope what the
+add-on itself exposes — they cannot make a password-protected Docker
+control panel "safe" if credentials are weak.
+
+- **Least privilege at the manifest level**: `docker_api` is the ONLY
+  non-default permission (asserted by `tests/test_config_validation.py`).
+  No `host_network`, `privileged`, `full_access`, `host_pid`, `host_dbus`,
+  `host_ipc`, USB/GPIO/UART, ingress.
+- **Root inside the container, by design**: the Supervisor mounts the
+  Docker socket root-only; dropping privileges (the upstream default user
+  65532) would break socket access. `PUID=0`/`PGID=0` keep the daemon
+  root. This matches the official "SSH & Web Terminal" add-on in its
+  `docker_api` mode. User isolation is deliberately traded for socket
+  access; confinement is the container boundary + AppArmor.
+- **Custom AppArmor profile** (`apparmor.txt`): grants the s6/bashio
+  bootstrap, the Docker socket, `/data`, CA bundles, cgroup reads; denies
+  writes to `/proc`/`/sys`; no `sys_admin`/`mount`/`ptrace`. Single
+  permissive profile strategy (eebus_bridge heritage) — tighten after
+  observing real denials on deployed hardware.
+- **Secrets handling**: encryption key generated on-device, 0600, never
+  logged; initial admin password generated by upstream Arcane itself;
+  nothing sensitive ships in the repository; `.gitignore` blocks key
+  material.
+- **Supply chain**: upstream binary pinned to an exact version tag (never
+  `latest`/`next`); upstream images are Cosign-signed; our images are
+  signed keyless via GitHub Actions OIDC and assembled into a multi-arch
+  manifest that is signed as well.
+- **Operational warnings** (documented in the README): never
+  stop/remove/restart `homeassistant` or `supervisor` containers from
+  Arcane; never enable auto-update on system containers.
+
+## Known limitations & deviations from upstream compose
+
+| Upstream recommendation | This add-on | Impact |
+|--------------------------|-------------|--------|
+| `cgroup: host` | Not available to HA add-ons | Arcane's **self**-container detection (self-update, marking its own container) is less reliable. Everything else works. |
+| Ingress / reverse-proxy sub-path | Not supported upstream (#4073) | Direct port 3552 only; will be revisited when upstream merges base-path support. |
+| Native TLS / `ssl:` options | Not exposed | Front Arcane with your own reverse proxy; set `app_url` so generated links stay correct. |
+| Docker socket proxy | Not used | The real socket is mounted (root-only). This is inherent to running inside HA OS. |
+
+## Bumping the packaged Arcane version
+
+1. Check the upstream release notes:
+   <https://github.com/getarcaneapp/arcane/releases>
+2. Change `ARG ARCANE_UPSTREAM_VERSION=...` in `Dockerfile` (this folder).
+3. Add a `Changed` entry to `CHANGELOG.md` with the new version.
+4. Bump `version:` in `config.yaml` (`X.Y.Z-dev`), update the README badge.
+5. Run the static checks, build locally, then validate on real hardware
+   (`tests/test_checklist.md`).
+6. Tag `dev-vX.Y.Z` and push — CI builds, signs and publishes the images
+   and the GitHub prerelease.
+7. Once validated, promote to the production add-on (`arcane/`): same
+   change, version `X.Y.Z`, tag `vX.Y.Z`.
+
+## Diagnostics
+
+| Symptom | Cause | Resolution |
+|---------|-------|------------|
+| `permission denied` on `/var/run/docker.sock` in Arcane logs | Add-on installed without `docker_api` or PUID/PGID overridden | Reinstall the add-on; keep the run script's `PUID=0`/`PGID=0` |
+| UI returns 404 on `/` | Accessing through HA ingress path | Use the direct URL `http://<ha-ip>:3552` (no ingress support) |
+| `initial-admin-password` missing but login fails | Password already changed (file removed by Arcane) | Use the changed credentials; see upstream docs for account reset via CLI flags |
+| Decryption errors on secrets | Database restored without its encryption key | Restore `/data/secrets/encryption.key` together with `/data/arcane.db` |
+| AppArmor denials in `dmesg` (`DENIED` … `apparmor="DENIED"`) | Confinement too tight for a path/operation | Open an issue with the denial lines; profile updated in the next `-dev` release |
+| Add-on stuck in `starting` | First-start migrations exceed 30 s (slow storage) | Check logs; increase `timeout` only if confirmed — report it first |
+
+## Test plan
+
+See [`tests/test_checklist.md`](tests/test_checklist.md) — manual,
+hardware-validated checklist to run before tagging `dev-v*` and before any
+promotion to the production add-on.

@@ -1,0 +1,156 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-FileCopyrightText: 2026 Tommy Bazire -->
+
+# Arcane (Dev)
+
+![Channel][channel_dev]
+![Version][version_dev]
+![License][license_badge]
+
+> **Development channel of the Arcane add-on.** It receives changes first —
+> including Arcane upstream version bumps — so you can preview upcoming
+> releases. Install it only if you are comfortable testing pre-release
+> software; the stable [`arcane/`](../arcane) add-on is promoted from this
+> channel after validation on real hardware.
+
+[Arcane](https://getarcane.app) is a modern, self-hosted Docker management
+web UI (containers, images, volumes, networks and Compose stacks). This
+add-on runs the official, unmodified Arcane binary inside a supervised
+container and gives it access to the Docker daemon that powers Home
+Assistant itself.
+
+## ⚠️ Mutually exclusive with the production add-on
+
+This add-on binds the **same port (3552)** and manages the **same Docker
+daemon** as the production `Arcane` add-on. **Do not run both at the same
+time** on one Home Assistant instance.
+
+## ⚠️ Handle with care
+
+Arcane can see and control **every container of your Home Assistant box**:
+`homeassistant` (core), `supervisor`, all add-ons and any container you run
+yourself. Stopping or removing the wrong container **WILL break your
+installation**. Do not enable Arcane's auto-update on Home Assistant system
+containers — updating `homeassistant`/`supervisor` outside the Supervisor
+bypasses its safety logic.
+
+## How it works
+
+```text
+┌─────────────────────────── Home Assistant OS / Supervised ───────────────────────────┐
+│                                                                                      │
+│  ┌── Browser ───────────┐         ┌── arcane add-on container ─────────────────────┐  │
+│  │                      │  HTTP   │                                                │  │
+│  │  http://ha:3552  ────┼────────►│  /usr/local/bin/arcane (official upstream      │  │
+│  │  (Open Web UI)       │  :3552  │  binary, SvelteKit UI embedded, Go backend)    │  │
+│  └──────────────────────┘         │        │                                       │  │
+│                                   │        │ Docker Engine API (Unix socket)       │  │
+│                                   │        ▼                                       │  │
+│                                   │  /var/run/docker.sock  (docker_api: true)      │  │
+│                                   └────────┬───────────────────────────────────────┘  │
+│                                            │                                          │
+│                                   ┌────────▼──────────────────────────────────┐       │
+│                                   │  Docker daemon: homeassistant, supervisor,│       │
+│                                   │  add-ons, your containers                 │       │
+│                                   └───────────────────────────────────────────┘       │
+└──────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- The upstream binary is copied **as-is** from the official Arcane release
+  image (tag pinned by `ARCANE_UPSTREAM_VERSION` in the Dockerfile).
+- Everything Arcane persists (SQLite database, Compose projects, secrets)
+  lives in the add-on's `/data` — backed up by Home Assistant.
+- An encryption key is generated on first start and stored in
+  `/data/secrets/encryption.key` (0600). **It never leaves your box**: if
+  you delete it, Arcane can no longer decrypt its stored secrets and they
+  must be re-entered.
+
+## Prerequisites
+
+- Home Assistant OS or Supervised installation (the add-on needs the
+  Supervisor's `docker_api` support).
+- A recent browser — Arcane's UI is a modern SPA.
+
+## Installation
+
+1. Add this repository to the Add-on Store:
+   **Settings → Add-ons → Add-on Store → ⋮ → Repositories**, then add
+   `https://github.com/tbazire/homeassistant-addons-arcane`.
+2. Install **Arcane (Dev)**. Do **not** install it alongside the production
+   add-on (see above).
+3. Start the add-on. The first start generates the encryption key and runs
+   Arcane's database migrations (may take a few seconds).
+4. Open the UI via *Open Web UI* or `http://<ha-ip>:3552`.
+
+## First login
+
+Arcane creates an initial admin user on first start:
+
+- **Username**: `arcane`
+- **Password**: random, written to the add-on data folder in the file
+  `initial-admin-password`. Read it via SSH (e.g. the SSH & Web Terminal
+  add-on: `/addon_configs/…` is **not** used here — the file sits in the
+  add-on *data* directory, i.e.
+  `/usr/share/hassio/addons/data/arcane_dev/initial-admin-password` on the
+  host) or via the Samba share of the `addon` config folders, then sign in
+  and change the password at the prompt.
+
+## Configuration
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `log_level` | `info` | Add-on and Arcane log verbosity (`trace` … `error`). |
+| `app_url` | *(empty)* | Public URL when Arcane is **not** reached through `http://host:3552` (e.g. behind a reverse proxy). Passed to Arcane as `ARCANE_APP_URL`. Leave empty for normal direct access. |
+
+**Note — no Home Assistant ingress (yet):** upstream Arcane does not support
+serving the UI under a base path
+([getarcaneapp/arcane#4073](https://github.com/getarcaneapp/arcane/discussions/4073)),
+so the add-on exposes the direct port `3552` instead. When upstream lands
+base-path support, the ingress will be added to this add-on.
+
+## Security
+
+- The add-on requests **exactly one** non-default permission:
+  `docker_api` (the Docker socket). No `host_network`, no privileged mode,
+  no USB/GPIO/UART, no host PID/DBus/IPC.
+- The process runs as **root inside the container** because the Supervisor
+  mounts the Docker socket root-only. Confinement is provided by the
+  container boundary + a **custom AppArmor profile** (`apparmor.txt`) that
+  scopes file/network access (including the socket) and denies writes to
+  `/proc` and `/sys`.
+- No secrets ship in this repository: the encryption key is generated on
+  first start and persisted locally; the initial admin password is
+  generated by Arcane itself.
+- Published images are **signed with Sigstore Cosign** (keyless, GitHub
+  Actions OIDC) and assembled into a multi-arch manifest
+  (`cosign verify ghcr.io/tbazire/arcane-dev:<version>`).
+
+## Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---------|--------------|-----|
+| Add-on fails to start, logs mention the Docker socket | Add-on started without `docker_api` | Reinstall/update the add-on; `docker_api: true` is mandatory |
+| UI unreachable on 3552 | Production add-on running simultaneously | Stop/uninstall the other channel (mutually exclusive) |
+| `port is already allocated` | Another service binds 3552 | Change the host port mapping in the add-on config |
+| Login fails / password lost | `initial-admin-password` already consumed | See DOCS.md §Diagnostics (reset procedure) |
+| Decryption errors after restoring a backup | Encryption key mismatch | Restore `/data/secrets/encryption.key` together with the database |
+| AppArmor denials in `dmesg` | Untested confinement edge case | Please open an issue with the denial lines |
+
+## Reporting bugs
+
+Open a GitHub issue on
+[tbazire/homeassistant-addons-arcane](https://github.com/tbazire/homeassistant-addons-arcane/issues)
+with: add-on version, HA type/OS version, the `ARCANE_UPSTREAM_VERSION`
+being packaged, and relevant add-on logs (log level `debug`).
+Upstream Arcane bugs belong in
+[getarcaneapp/arcane](https://github.com/getarcaneapp/arcane/issues).
+
+## License
+
+Apache-2.0 for the packaging — see
+[LICENSE](../LICENSE). The packaged Arcane binary is upstream software
+released under the BSD-3-Clause license — see [NOTICE](../NOTICE).
+
+[channel_dev]: https://img.shields.io/badge/channel-dev-orange
+[version_dev]: https://img.shields.io/badge/version-0.1.0--dev-blue
+[license_badge]: https://img.shields.io/badge/license-Apache--2.0-green

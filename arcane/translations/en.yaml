@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tommy Bazire
+#
+# Home Assistant UI labels for the add-on options.
+# Keys mirror the option names in config.yaml. HA renders these in the
+# add-on configuration screen.
+
+configuration:
+  log_level:
+    name: Log level
+    description: >-
+      Verbosity of the add-on logs (and of Arcane's own logs). Use "debug"
+      when investigating issues.
+  app_url:
+    name: Application URL (optional)
+    description: >-
+      Public address used to reach Arcane when it is NOT accessed through
+      the default http://host:3552 (e.g. "https://arcane.example.com"
+      behind a reverse proxy). Passed to Arcane as ARCANE_APP_URL and used
+      to generate absolute links. Leave empty for normal direct access.

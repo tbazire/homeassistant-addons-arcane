@@ -1,0 +1,72 @@
+#!/usr/bin/with-contenv bashio
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tommy Bazire
+#
+# s6 service entrypoint for the arcane_dev add-on (development channel).
+#
+# Responsibilities:
+#   1. Prepare the persistent state layout under /data (mounted by HA):
+#      projects/, git/, backups/ and secrets/. /app/data is a symlink to
+#      /data (see the Dockerfile), so everything Arcane persists lands
+#      here and survives restarts + HA backups.
+#   2. Generate the Arcane encryption key on first start and persist it
+#      (0600). It never ships in the repository and never leaves the box.
+#   3. Map add-on options to Arcane environment variables.
+#   4. Exec the Arcane manager binary.
+#
+# Security:
+#   - The encryption key is NEVER logged.
+#   - The process runs as root on purpose: the Supervisor mounts the Docker
+#     socket root-only (docker_api) and Arcane needs it. Confinement is the
+#     container boundary + the custom AppArmor profile (apparmor.txt), not
+#     user isolation. See config.yaml for the full posture.
+
+set -euo pipefail
+
+main() {
+    bashio::log.info "arcane_dev (development channel) starting"
+
+    # 1. Persistent state layout.
+    mkdir -p /data/projects /data/git /data/backups /data/secrets
+    chmod 700 /data/secrets
+
+    # 2. Encryption key. ARCANE_ENCRYPTION_KEY is mandatory upstream
+    #    (passphrase >= 32 chars). Generated once from /dev/urandom and
+    #    persisted: if it is lost, Arcane can no longer decrypt its stored
+    #    secrets (registry credentials, etc.) and they must be re-entered.
+    #    NB: `tr | head` gets SIGPIPE'd under pipefail — run tr in a
+    #    subshell, mask the pipeline status, then verify the byte count.
+    local key_file="/data/secrets/encryption.key"
+    if [ ! -s "${key_file}" ]; then
+        bashio::log.info "generating Arcane encryption key (first start)"
+        ( LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom || true ) \
+            | head -c 48 > "${key_file}" || true
+        chmod 600 "${key_file}"
+        if [ "$(wc -c < "${key_file}")" -ne 48 ]; then
+            bashio::exit.nok "failed to generate the encryption key"
+        fi
+    fi
+    export ARCANE_ENCRYPTION_KEY="$(cat "${key_file}")"
+
+    # 3. Options -> environment. Arcane's logger spells the warning level
+    #    'warn'; Home Assistant spells it 'warning'.
+    local log_level
+    log_level="$(bashio::config 'log_level')"
+    export ARCANE_LOG_LEVEL="${log_level/warning/warn}"
+    if bashio::config.has_value 'app_url'; then
+        export ARCANE_APP_URL="$(bashio::config 'app_url')"
+    fi
+    export TZ="$(bashio::timezone)"
+
+    # 4. Keep the process root (PUID/PGID=0): dropping to the upstream
+    #    default non-root user (65532) would lose access to the root-only
+    #    Docker socket. Do NOT change these two lines unless you also
+    #    redesign the socket permissions.
+    export PUID=0
+    export PGID=0
+
+    bashio::log.info "launching /usr/local/bin/arcane (port 3552, log=${ARCANE_LOG_LEVEL})"
+    exec /usr/local/bin/arcane
+}
+
+main "$@"

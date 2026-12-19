@@ -1,0 +1,116 @@
+#include <tunables/global>
+
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tommy Bazire
+#
+# Custom AppArmor profile for the arcane add-on (production channel).
+#
+# Same posture as the development channel (arcane_dev/apparmor.txt):
+# the profile grants only what the add-on actually needs:
+#
+#   - s6-overlay v3 supervision (/init, /run/{s6,s6-rc*,service}, /package,
+#     /command) and bashio helpers, so the container can bootstrap.
+#   - The Docker socket (/var/run/docker.sock, mounted by docker_api): this
+#     is the add-on's core function — Arcane talks the Docker Engine API
+#     over that Unix socket (hence `network unix stream` + rw on the file).
+#   - Read access to the TLS CA bundle: Arcane makes outbound HTTPS calls
+#     (registry checks, webhooks, agents) and manages TLS connections.
+#   - Read access to /sys/fs/cgroup: container metrics/self-detection.
+#   - Network: TCP stream (the UI listener on 3552 + outbound HTTPS) and
+#     UDP dgram (DNS lookups). IPv4 + IPv6 + netlink (route lookup).
+#     Port-level filtering is Docker's job, not AppArmor's.
+#   - /data/** rw: options.json lives here, and this is where Arcane
+#     persists everything (SQLite DB, projects, git work dir, secrets).
+#
+# The process runs as root inside the container (see config.yaml for the
+# rationale: the Supervisor mounts the Docker socket root-only), so the
+# capability set below is kept during the whole life of the daemon. This
+# is the price of the docker_api design; the AppArmor file rules above are
+# what keeps the blast radius small.
+#
+# What is deliberately NOT granted:
+#   - mount / sys_admin: no namespace or mount tricks needed.
+#   - ptrace: not needed.
+#   - writes to /proc and /sys (read-only pseudo-filesystems; denies below).
+#
+# Single-profile strategy (permissive): the whole process tree runs under
+# this one outer profile — same posture as the eebus_bridge add-on. Tighten
+# later (subprofile for the arcane binary) once real AppArmor logs
+# (dmesg / aa-logprof) have been observed on a deployed instance.
+#
+# The profile name matches the add-on slug (config.yaml).
+
+profile arcane flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+
+  # --- Capabilities ---------------------------------------------------------
+  # The daemon runs as root for its whole lifetime (docker_api socket is
+  # root-only). Kept permissive on purpose: see the strategy note above.
+  file,
+  signal,
+  capability chown,
+  capability setuid,
+  capability setgid,
+  capability dac_override,
+
+  # --- Network --------------------------------------------------------------
+  # Docker Engine API over the Unix socket, UI listener + outbound HTTPS
+  # (TCP), DNS (UDP). IPv4 + IPv6 + netlink (route lookup).
+  network unix stream,
+  network inet stream,
+  network inet6 stream,
+  network inet dgram,
+  network inet6 dgram,
+  network netlink raw,
+
+  # --- s6-overlay v3 supervision -------------------------------------------
+  /init rix,
+  /bin/** ix,
+  /usr/bin/** ix,
+  /usr/local/bin/** rmix,
+  /run/{s6,s6-rc*,service}/** ix,
+  /package/** ix,
+  /command/** ix,
+  /etc/services.d/** rwix,
+  /etc/cont-init.d/** rwix,
+  /etc/cont-finish.d/** rwix,
+  /run/{,**} rwk,
+
+  # --- Bashio ---------------------------------------------------------------
+  /usr/lib/bashio/** ix,
+
+  # --- Add-on data (options.json + all Arcane state) ------------------------
+  /data/** rw,
+
+  # --- Docker socket (the reason docker_api exists) --------------------------
+  /var/run/docker.sock rw,
+
+  # --- TLS / system configuration (outbound HTTPS, time zone) ---------------
+  /etc/ssl/certs/** r,
+  /etc/ssl/openssl.cnf r,
+  /etc/ca-certificates/** r,
+  /etc/resolv.conf r,
+  /etc/hosts r,
+  /etc/host.conf r,
+  /etc/nsswitch.conf r,
+  /etc/localtime r,
+  /etc/timezone r,
+  /etc/passwd r,
+  /etc/group r,
+
+  # --- Container introspection (Arcane self-detection, metrics) -------------
+  /sys/fs/cgroup/** r,
+  /.dockerenv r,
+
+  # --- Misc runtime ---------------------------------------------------------
+  /tmp/** rw,
+  /dev/tty rw,
+  /dev/urandom r,
+  /dev/random r,
+  /proc/** r,
+  /sys/** r,
+
+  # --- Hardening: deny writes to pseudo-filesystems -------------------------
+  deny /proc/** wl,
+  deny /sys/** wl,
+}

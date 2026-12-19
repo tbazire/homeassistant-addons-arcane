@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tommy Bazire
+#
+# Line-ending policy: this repository is built inside Linux containers
+# (Docker builds, s6-overlay service scripts, GitHub Actions). Force LF
+# everywhere so a Windows checkout never corrupts the shell scripts with
+# CRLF (a `run` script with CRLF fails in the container).
+
+* text=auto eol=lf
+
+# Binary assets (never normalized)
+*.png binary
+*.jpg binary
+*.ico binary

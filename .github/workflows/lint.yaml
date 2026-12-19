@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tommy Bazire
+#
+# Lint & validation workflow. Runs on every PR and on pushes to main.
+# Fast feedback loop: does not build the Docker image (that's build.yaml /
+# build-dev.yaml).
+#
+# Checks performed:
+#   - Shell: shellcheck on our own s6 service scripts.
+#   - YAML: yamllint on our own YAML configs.
+#   - SPDX: Apache-2.0 header present on our own source files.
+#   - Add-on schema: python tests/test_config_validation.py asserts the
+#     security posture of each add-on's config.yaml (docker_api present as
+#     the only non-default permission, no forbidden permissions, etc.).
+#
+# IMPORTANT scope rule: upstream Arcane is packaged, not vendored — there
+# is no third-party source tree in this repository, so every file we own is
+# in scope for the house style.
+
+name: Lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  shellcheck:
+    name: shellcheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+
+      - name: Run shellcheck on s6 service scripts
+        run: |
+          set -euo pipefail
+          mapfile -t scripts < <(find arcane arcane_dev \
+               -path '*s6-rc.d/arcane/run' -type f | sort)
+          echo "Checking ${#scripts[@]} script(s):"
+          printf '  %s\n' "${scripts[@]}"
+          shellcheck --severity=warning "${scripts[@]}"
+
+  license-headers:
+    name: SPDX license headers
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Check SPDX headers on source files
+        run: |
+          set -euo pipefail
+          missing=0
+          # Scope: shell/python sources in the add-on folders + every YAML
+          # file in the repository (workflows included — they are ours).
+          tmp="$(mktemp)"
+          find arcane arcane_dev \
+               -type f \( -name '*.sh' -o -name '*.py' \) >> "${tmp}"
+          find . -type f -name '*.yaml' \
+                 -not -path './.git/*' >> "${tmp}"
+          echo "Scoped files: $(wc -l < "${tmp}")"
+          while IFS= read -r f; do
+            [ -z "${f}" ] && continue
+            if ! grep -q "SPDX-License-Identifier: Apache-2.0" "${f}"; then
+              echo "ERROR: missing SPDX-License-Identifier in: ${f}"
+              missing=1
+            fi
+          done < "${tmp}"
+          rm -f "${tmp}"
+          exit "${missing}"
+
+  yamllint:
+    name: yamllint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install yamllint
+        run: pip install --user yamllint
+
+      - name: Run yamllint
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find . -type f -name '*.yaml' \
+                                    -not -path './.git/*' \
+                                    | sort)
+          echo "Linting ${#files[@]} YAML file(s):"
+          printf '  %s\n' "${files[@]}"
+          # No --strict: yamllint exits non-zero only on [error]-level
+          # findings. [warning]-level (e.g. line length) is printed but
+          # does NOT fail the job.
+          yamllint -f parsable -c .yamllint.yaml "${files[@]}"
+
+  addon-config:
+    name: Add-on config validation (${{ matrix.addon }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        addon:
+          - arcane
+          - arcane_dev
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML
+        run: pip install pyyaml
+
+      - name: Run config validation tests
+        working-directory: ${{ matrix.addon }}/tests
+        run: python test_config_validation.py

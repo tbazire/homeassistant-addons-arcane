@@ -1,0 +1,60 @@
+# Changelog — Arcane (production)
+
+All notable changes to the **Arcane** add-on (production channel) are
+documented in this file. Format:
+[Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versions
+follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
+Releases are tagged `vX.Y.Z`; a release is a GitHub prerelease only when
+its version string contains a dash (which stable releases never do).
+
+Changes are developed and validated in the development channel
+(`arcane_dev/`) before being promoted here; each stable entry references
+the dev versions it was promoted from.
+
+## [Unreleased]
+
+_Nothing yet._
+
+## [0.1.0] - 2026-12-19
+
+### Added
+
+- Initial release of the production channel — promoted from
+  `arcane_dev/` **0.1.0-dev**.
+- Packaging of upstream [Arcane](https://github.com/getarcaneapp/arcane)
+  **v3.4.1** (official binary copied unmodified from
+  `ghcr.io/getarcaneapp/manager:v3.4.1`; UI embedded, no build needed).
+- Persistent state: `/app/data` symlinked to the Home Assistant data
+  volume (`/data`) — SQLite database, Compose projects, git work dir,
+  secrets and the `initial-admin-password` file all survive restarts and
+  backups.
+- Encryption key generated on first start, persisted at
+  `/data/secrets/encryption.key` (0600), passed as
+  `ARCANE_ENCRYPTION_KEY`.
+- Direct port access: container port 3552 → host port 3552, `webui`
+  template button, `watchdog` probing Arcane's `/api/health`.
+- `docker_api: true` — the add-on's only non-default permission; Arcane
+  manages the Docker daemon powering Home Assistant.
+- Custom AppArmor profile (`apparmor.txt`): scoped file/network access,
+  Docker socket access, cgroup reads, writes to `/proc`/`/sys` denied.
+- s6-overlay v3 native longrun service (SIGTERM delivered on stop,
+  `timeout-stop` 15000 ms, under the add-on `timeout: 30`).
+- Options: `log_level` (mapped to `ARCANE_LOG_LEVEL`, HA `warning` →
+  Arcane `warn`) and `app_url` (→ `ARCANE_APP_URL`).
+- Multi-arch images aarch64 / amd64 / armv7 (armv7 included because
+  upstream publishes linux/arm/v7; i386 is not published upstream).
+- CI: per-arch builds with Cosign keyless signing, multi-arch manifest,
+  GitHub release wired to this changelog, static config validation tests,
+  yamllint + shellcheck + SPDX header checks.
+
+### Notes
+
+- No Home Assistant ingress: upstream Arcane does not support base-path
+  hosting (getarcaneapp/arcane#4073). Will be added when it merges.
+- The process runs as root inside the container (Docker socket is mounted
+  root-only); confinement relies on the container boundary + the AppArmor
+  profile. See `DOCS.md` §Security review.
+
+<!-- Compare links (added as releases accumulate)
+[0.1.0]: https://github.com/tbazire/homeassistant-addons-arcane/compare/<previous>...v0.1.0
+-->

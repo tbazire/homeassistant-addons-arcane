@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tommy Bazire
+#
+# Workflow: GitHub Release for the arcane (production) add-on.
+#
+# The Docker image itself is built and published by build.yaml; this
+# workflow only manages the GitHub Release object, with the body extracted
+# from arcane/CHANGELOG.md.
+#
+# Trigger: push of tags v* (production channel only). prerelease is set
+# automatically when the version contains a dash — which a stable release
+# should never have.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Release arcane
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # Full history: release notes reference compare links across
+          # versions.
+          fetch-depth: 0
+
+      - name: Resolve version and extract changelog section
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          notes="$(awk -v ver="${version}" \
+            '$0 ~ "^## \\[" ver "\\]" { found = 1; next }
+             found && /^## / { exit }
+             found { print }' arcane/CHANGELOG.md)"
+          if [ -z "${notes}" ]; then
+            notes="(No changelog entry found for ${version})"
+          fi
+          printf '%s\n' "${notes}" > "${RUNNER_TEMP}/release-notes.md"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "arcane v${{ steps.meta.outputs.version }}"
+          body_path: ${{ runner.temp }}/release-notes.md
+          prerelease: ${{ contains(steps.meta.outputs.version, '-') }}
+          draft: false
+          generate_release_notes: false
