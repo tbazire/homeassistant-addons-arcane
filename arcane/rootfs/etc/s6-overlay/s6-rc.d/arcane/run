@@ -36,7 +36,8 @@ main() {
     #    secrets (registry credentials, etc.) and they must be re-entered.
     #    NB: `tr | head` gets SIGPIPE'd under pipefail — run tr in a
     #    subshell, mask the pipeline status, then verify the byte count.
-    local key_file="/data/secrets/encryption.key"
+    local key_file
+    key_file="/data/secrets/encryption.key"
     if [ ! -s "${key_file}" ]; then
         bashio::log.info "generating Arcane encryption key (first start)"
         ( LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom || true ) \
@@ -46,17 +47,22 @@ main() {
             bashio::exit.nok "failed to generate the encryption key"
         fi
     fi
-    export ARCANE_ENCRYPTION_KEY="$(cat "${key_file}")"
+    ARCANE_ENCRYPTION_KEY="$(cat "${key_file}")"
+    export ARCANE_ENCRYPTION_KEY
 
     # 3. Options -> environment. Arcane's logger spells the warning level
-    #    'warn'; Home Assistant spells it 'warning'.
-    local log_level
+    #    'warn'; Home Assistant spells it 'warning'. NB: declare first,
+    #    assign second (shellcheck SC2155 — a combined local/export assign
+    #    would mask the command's return value).
+    local log_level app_url
     log_level="$(bashio::config 'log_level')"
     export ARCANE_LOG_LEVEL="${log_level/warning/warn}"
     if bashio::config.has_value 'app_url'; then
-        export ARCANE_APP_URL="$(bashio::config 'app_url')"
+        app_url="$(bashio::config 'app_url')"
+        export ARCANE_APP_URL="${app_url}"
     fi
-    export TZ="$(bashio::timezone)"
+    TZ="$(bashio::timezone)"
+    export TZ
 
     # 4. Keep the process root (PUID/PGID=0): dropping to the upstream
     #    default non-root user (65532) would lose access to the root-only

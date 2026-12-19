@@ -46,7 +46,10 @@ jobs:
                -path '*s6-rc.d/arcane/run' -type f | sort)
           echo "Checking ${#scripts[@]} script(s):"
           printf '  %s\n' "${scripts[@]}"
-          shellcheck --severity=warning "${scripts[@]}"
+          # --shell=bash: the s6-overlay shebang (`with-contenv bashio`) is
+          # not a shellcheck-recognized interpreter (SC1008); force bash so
+          # the shebang is ignored and the body is analyzed.
+          shellcheck --shell=bash --severity=warning "${scripts[@]}"
 
   license-headers:
     name: SPDX license headers

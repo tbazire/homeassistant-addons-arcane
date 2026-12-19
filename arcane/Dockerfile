@@ -33,12 +33,17 @@ ARG BUILD_VERSION
 # https://github.com/getarcaneapp/arcane/releases
 ARG ARCANE_UPSTREAM_VERSION=v3.4.1
 
+# Official upstream image, resolved by buildx for the TARGET platform
+# (multi-arch manifest: amd64/arm64/armv7). A dedicated stage is REQUIRED:
+# BuildKit does not support variable expansion in `COPY --from`, so the
+# ARG must be consumed by a FROM instead.
+FROM ghcr.io/getarcaneapp/manager:${ARCANE_UPSTREAM_VERSION} AS upstream
+
 # hadolint ignore=DL3006
 FROM ${BUILD_FROM}
 ARG BUILD_FROM
 ARG BUILD_ARCH
 ARG BUILD_VERSION
-ARG ARCANE_UPSTREAM_VERSION
 
 # Runtime dependencies of the upstream binary on a minimal Alpine base:
 #   - ca-certificates: outbound TLS (registry checks, agent links, webhooks)
@@ -53,7 +58,7 @@ RUN apk add --no-cache ca-certificates tzdata git
 # to /data — the persistent volume mounted by Home Assistant. Everything
 # Arcane persists therefore survives restarts and HA backups.
 WORKDIR /app
-COPY --from=ghcr.io/getarcaneapp/manager:${ARCANE_UPSTREAM_VERSION} /app/arcane /usr/local/bin/arcane
+COPY --from=upstream /app/arcane /usr/local/bin/arcane
 RUN chmod 0755 /usr/local/bin/arcane \
     && mkdir -p /data \
     && ln -sfn /data /app/data
