@@ -57,6 +57,13 @@ Legend: `[ ]` to do · `[x]` done · `[!]` skipped (justify below).
 ## 6. Restart resilience
 
 - [ ] Add-on restart: Arcane reconnects, state (projects, credentials) intact
+- [ ] Add-on restart: log shows `existing Arcane database found
+      (/data/arcane.db, ... bytes)` and a new snapshot appears under
+      `/data/backups/db-snapshots/` (5 most recent kept — older ones evicted)
+- [ ] Negative test: move `/data/arcane.db` aside and restart — the startup
+      log shows the `no valid Arcane database` warning, Arcane re-bootstraps
+      (migrations re-run), and the PREVIOUS snapshots are left untouched;
+      restore the file afterwards
 - [ ] Host reboot: add-on starts on boot (`boot: auto`)
 
 ## 7. Shutdown

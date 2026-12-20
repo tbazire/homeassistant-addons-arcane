@@ -59,11 +59,40 @@ data volume, which Home Assistant includes in its backups.
 | `/data/projects/` | Deployed Compose stacks (`ARCANE_PROJECTS_DIRECTORY` default) |
 | `/data/git/` | Git work dir for stack repositories (`ARCANE_GIT_WORK_DIR`) |
 | `/data/backups/` | Volume backups created from Arcane |
+| `/data/backups/db-snapshots/<timestamp>/` | Pre-start snapshots of `arcane.db` (+ WAL sidecars) made by the `run` script — 5 most recent kept |
 | `/data/secrets/encryption.key` | Arcane encryption key — generated on first start, 0600 |
 | `/data/options.json` | Add-on options, written by the Supervisor (0600 root) |
 
 Back up `/data` as a whole: restoring the database without the encryption
 key (or the key without the database) makes stored secrets undecryptable.
+
+### Database state check and pre-start snapshots
+
+Arcane **silently re-bootstraps** from an empty, truncated or absent
+`arcane.db` (migrations re-run from version 0, default admin recreated,
+`environments`/`agents` and settings gone). Because the recreated admin
+uses the `admin_password` option value when it is set — i.e. the **same
+password** the user already knows — such a loss is otherwise completely
+invisible (real incident: configured agents vanished while the login kept
+working).
+
+The `run` script therefore, **before** Arcane starts:
+
+1. checks the SQLite header of `/data/arcane.db`;
+2. on a valid database: logs `existing Arcane database found` and copies
+   it (+ `-wal`/`-shm` sidecars, if present) to
+   `/data/backups/db-snapshots/<timestamp>/`, keeping the 5 most recent
+   (timestamped names sort chronologically);
+3. otherwise: logs a loud `no valid Arcane database` warning explaining
+   that a fresh bootstrap is ahead — and takes **no** snapshot, so the
+   last good copies survive for a manual restore.
+
+Restore procedure: stop the add-on, copy
+`/data/backups/db-snapshots/<timestamp>/arcane.db*` back to `/data/`
+(restoring `encryption.key` from the same era as well keeps stored secrets
+decryptable), start the add-on. Snapshots live on the data volume and are
+thus included in Home Assistant backups. This protects against database
+loss/corruption — it cannot recover a deliberately wiped data folder.
 
 ## Environment mapping
 
@@ -84,7 +113,8 @@ upstream-comparable behavior).
 
 ## Lifecycle
 
-- **Start**: s6 boots → `run` prepares `/data`, generates the encryption
+- **Start**: s6 boots → `run` prepares `/data`, validates + snapshots the
+  database (see §Database state check), generates the encryption
   key if missing, exports the environment → Arcane runs its migrations
   (first start takes a few seconds — hence `timeout: 30`); on an empty
   database it creates the default admin from the `admin_password` option
@@ -164,6 +194,7 @@ follows the same bump in `arcane_dev/`. Per release:
 | `permission denied` on `/var/run/docker.sock` in Arcane logs | Add-on installed without `docker_api` or PUID/PGID overridden | Reinstall the add-on; keep the run script's `PUID=0`/`PGID=0` |
 | UI returns 404 on `/` | Accessing through HA ingress path | Use the direct URL `http://<ha-ip>:3552` (no ingress support) |
 | Login fails and no `initial-admin-password` file | Admin was bootstrapped from the `admin_password` option (no file is written in that mode) | Use that password; to start over, empty the add-on data folder and restart with a fresh `admin_password` |
+| Login still works but configuration (environments/agents, settings) is gone; log showed `no valid Arcane database` | Database was missing, empty or corrupted at start: Arcane re-bootstrapped a fresh one (with `admin_password` set, the recreated admin uses the same password — the loss is silent) | Stop the add-on, restore `/data/backups/db-snapshots/<timestamp>/arcane.db*` (+ the era-matching `encryption.key`) to `/data/`, restart; otherwise re-create the configuration |
 | Decryption errors on secrets | Database restored without its encryption key | Restore `/data/secrets/encryption.key` together with `/data/arcane.db` |
 | AppArmor denials in `dmesg` (`DENIED` … `apparmor="DENIED"`) | Confinement too tight for a path/operation | Open an issue with the denial lines; profile updated in the next release |
 | Add-on stuck in `starting` | First-start migrations exceed 30 s (slow storage) | Check logs; increase `timeout` only if confirmed — report it first |

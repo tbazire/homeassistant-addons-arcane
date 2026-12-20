@@ -64,6 +64,12 @@ bypasses its safety logic.
   `/data/secrets/encryption.key` (0600). **It never leaves your box**: if
   you delete it, Arcane can no longer decrypt its stored secrets and they
   must be re-entered.
+- Before every start, the add-on checks Arcane's database and snapshots it
+  to `/data/backups/db-snapshots/` (5 most recent kept). If the database is
+  missing, empty or invalid, a loud startup warning is logged — Arcane
+  would otherwise silently re-bootstrap a fresh database, and with the
+  `admin_password` option set the recreated admin uses the **same
+  password**, making the loss invisible.
 
 ## Prerequisites
 
@@ -147,6 +153,7 @@ base-path support, the ingress will be added to this add-on.
 | UI unreachable on 3552 | Production add-on running simultaneously | Stop/uninstall the other channel (mutually exclusive) |
 | `port is already allocated` | Another service binds 3552 | Change the host port mapping in the add-on config |
 | Login fails / password lost | Credentials unknown or lost | See DOCS.md §Diagnostics; to start over on an EMPTY data folder, set `admin_password` and restart |
+| Login still works but configuration (environments/agents, settings) is gone | The database was missing or invalid at start: Arcane silently re-bootstrapped a fresh one — with `admin_password` set, the recreated admin uses the same password, so the loss is invisible | Restore `/data/arcane.db` from `/data/backups/db-snapshots/` (kept on the data volume) or a Home Assistant backup; the startup log shows a `no valid Arcane database` warning when this happens |
 | Decryption errors after restoring a backup | Encryption key mismatch | Restore `/data/secrets/encryption.key` together with the database |
 | AppArmor denials in `dmesg` | Untested confinement edge case | Please open an issue with the denial lines |
 

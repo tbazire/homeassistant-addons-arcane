@@ -14,6 +14,28 @@ bumps — before they are promoted to stable.
 
 _Nothing yet._
 
+## [0.1.4-dev] - 2026-12-20
+
+### Added
+
+- **Database state visibility + pre-start snapshot.** Arcane silently
+  re-bootstraps from an empty, truncated or absent database (migrations
+  re-run from version 0, default admin recreated) — and with the
+  `admin_password` option set the recreated admin uses the **same
+  password**, so the loss is otherwise indistinguishable from a normal
+  start (real incident: configured environments/agents vanished while the
+  login kept working). The `run` script now:
+  - logs whether a valid database was found at start, and emits a loud
+    warning when it is absent, empty or invalid (fresh bootstrap ahead —
+    previous configuration will NOT reappear);
+  - snapshots `/data/arcane.db` (+ WAL sidecars) to
+    `/data/backups/db-snapshots/<timestamp>/` **before** Arcane starts,
+    keeping the 5 most recent; an invalid/empty database is never
+    snapshotted, so the last good copies survive for manual restore.
+  Snapshots live in the add-on data volume and are therefore included in
+  Home Assistant backups. This protects against database loss/corruption;
+  it cannot recover a deliberately wiped data folder.
+
 ## [0.1.3-dev] - 2026-12-19
 
 ### Added

@@ -20,8 +20,8 @@ _Nothing yet._
 ### Added
 
 - Initial release of the production channel — promoted from
-  `arcane_dev/` **0.1.0-dev**, **0.1.1-dev**, **0.1.2-dev** +
-  **0.1.3-dev**.
+  `arcane_dev/` **0.1.0-dev**, **0.1.1-dev**, **0.1.2-dev**,
+  **0.1.3-dev** + **0.1.4-dev**.
 - Packaging of upstream [Arcane](https://github.com/getarcaneapp/arcane)
   **v3.4.1** (official binary copied unmodified from
   `ghcr.io/getarcaneapp/manager:v3.4.1`; UI embedded, no build needed).
@@ -49,6 +49,14 @@ _Nothing yet._
   (→ `ARCANE_LOCAL_DOCKER_ENABLED`, **false by default**: the local Home
   Assistant Docker environment is disabled until explicitly enabled;
   remote environments only).
+- Database state visibility + pre-start snapshots: the `run` script
+  validates `/data/arcane.db` before Arcane starts, snapshots it (with
+  WAL sidecars) to `/data/backups/db-snapshots/` (5 most recent kept) and
+  logs a loud warning when the database is missing/invalid. Arcane
+  silently re-bootstraps from an empty database — and with
+  `admin_password` set the recreated admin uses the same password, so
+  such a loss is otherwise invisible (real incident: configured agents
+  vanished while the login kept working).
 - Multi-arch images aarch64 / amd64 / armv7 (armv7 included because
   upstream publishes linux/arm/v7; i386 is not published upstream).
 - CI: per-arch builds with Cosign keyless signing, multi-arch manifest,

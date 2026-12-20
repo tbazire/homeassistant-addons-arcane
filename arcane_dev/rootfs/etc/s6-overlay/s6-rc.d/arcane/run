@@ -30,6 +30,42 @@ main() {
     mkdir -p /data/projects /data/git /data/backups /data/secrets
     chmod 700 /data/secrets
 
+    # 1b. Database state visibility + pre-start snapshot. Arcane silently
+    #     re-bootstraps from an empty, truncated or absent database
+    #     (migrations re-run from version 0, default admin recreated) — and
+    #     with the admin_password option set the recreated admin uses the
+    #     SAME password, so the loss is otherwise indistinguishable from a
+    #     normal start (real incident: configured agents vanished while the
+    #     login kept working). The snapshot is taken BEFORE the app starts
+    #     (quiescent file); an invalid/empty database is NEVER snapshotted,
+    #     so the last good copies survive for manual restore.
+    #     SQLite files start with the 16-byte magic "SQLite format 3\0" —
+    #     matched with head|grep to keep NUL bytes out of command
+    #     substitution (bash would warn on every start). A valid header +
+    #     a WAL-mode file is expected (ARCANE_DATABASE_URL default enables
+    #     journal_mode=WAL).
+    local db_file db_snap_dir snap
+    db_file="/data/arcane.db"
+    if LC_ALL=C head -c 16 "${db_file}" 2>/dev/null | LC_ALL=C grep -q 'SQLite format 3'; then
+        bashio::log.info "existing Arcane database found (/data/arcane.db, $(wc -c < "${db_file}") bytes)"
+        db_snap_dir="/data/backups/db-snapshots/$(date +%Y%m%dT%H%M%S)"
+        mkdir -p "${db_snap_dir}"
+        cp -p "${db_file}" "${db_snap_dir}/arcane.db"
+        # WAL sidecars may legitimately be absent after a clean checkpoint.
+        if [ -s "${db_file}-wal" ]; then cp -p "${db_file}-wal" "${db_snap_dir}/"; fi
+        if [ -s "${db_file}-shm" ]; then cp -p "${db_file}-shm" "${db_snap_dir}/"; fi
+        # Retention: timestamped directory names sort chronologically; keep
+        # the 5 most recent snapshots.
+        while [ "$(ls -1 /data/backups/db-snapshots 2>/dev/null | wc -l)" -gt 5 ]; do
+            snap="$(ls -1 /data/backups/db-snapshots | LC_ALL=C sort | head -n 1)"
+            if [ -z "${snap}" ]; then break; fi
+            rm -rf "/data/backups/db-snapshots/${snap}"
+        done
+        bashio::log.info "database snapshot saved (5 most recent kept in /data/backups/db-snapshots)"
+    else
+        bashio::log.warning "no valid Arcane database at /data/arcane.db: a fresh one will be created and the default admin re-bootstrapped — previous configuration (environments/agents, settings) will NOT reappear. Restore /data/arcane.db from /data/backups/db-snapshots or a Home Assistant backup if that is unexpected."
+    fi
+
     # 2. Encryption key. ARCANE_ENCRYPTION_KEY is mandatory upstream
     #    (passphrase >= 32 chars). Generated once from /dev/urandom and
     #    persisted: if it is lost, Arcane can no longer decrypt its stored
