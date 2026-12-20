@@ -88,6 +88,16 @@ password** the user already knows — such a loss is otherwise completely
 invisible (real incident: configured agents vanished while the login kept
 working).
 
+Root cause of that incident, **fixed in 0.1.5-dev**: upstream's default
+database URL is **cwd-relative** (`file:data/arcane.db`), and s6-overlay
+executes run scripts from an ephemeral runtime service directory (under
+`/run`), not from the Dockerfile's `WORKDIR /app`. The database therefore
+never lived on the volume at all — every stop/recreate reset it. The run
+script now `cd`s to `/app` **and** pins `ARCANE_DATABASE_URL` to the
+absolute `/data` path (upstream pragmas kept: WAL, busy timeout, immediate
+tx lock); a static regression check guards it in
+`tests/test_config_validation.py`.
+
 The `run` script therefore, **before** Arcane starts:
 
 1. checks the SQLite header of `/data/arcane.db`;
@@ -114,6 +124,7 @@ loss/corruption — it cannot recover a deliberately wiped data folder.
 | `app_url` | `ARCANE_APP_URL` | Only exported when non-empty |
 | `admin_password` | `ARCANE_DEFAULT_ADMIN_PASSWORD` | Only exported when non-empty; consumed on first bootstrap (empty DB) |
 | `ha_docker_access` | `ARCANE_LOCAL_DOCKER_ENABLED` | `false` (default) disables the LOCAL environment: no code path reaches the mounted socket; remote environments only |
+| *(fixed)* | `ARCANE_DATABASE_URL` | Pinned to the absolute `file:/data/arcane.db?...` — upstream's default DSN is **cwd-relative**, and s6-overlay's run-script cwd is an ephemeral service directory (see §Database state check) |
 | *(fixed)* | `ARCANE_PORT=3552` | Upstream default, matches the port mapping |
 | *(fixed)* | `ARCANE_ENVIRONMENT=production`, `ARCANE_IN_CONTAINER=true` | Upstream image defaults |
 | *(fixed)* | `PUID=0`, `PGID=0` | Keep root: the Docker socket is root-only |

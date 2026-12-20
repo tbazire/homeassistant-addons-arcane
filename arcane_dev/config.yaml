@@ -55,7 +55,7 @@
 #   https://developers.home-assistant.io/docs/add-ons/configuration
 
 name: Arcane (Dev)
-version: "0.1.4-dev"
+version: "0.1.5-dev"
 slug: arcane_dev
 description: >-
   DEVELOPMENT channel of the Arcane Docker management add-on. Same packaging

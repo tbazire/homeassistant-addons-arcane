@@ -66,6 +66,21 @@ main() {
         bashio::log.warning "no valid Arcane database at /data/arcane.db: a fresh one will be created and the default admin re-bootstrapped — previous configuration (environments/agents, settings) will NOT reappear. Restore /data/arcane.db from /data/backups/db-snapshots or a Home Assistant backup if that is unexpected."
     fi
 
+    # 1c. Working directory + absolute database location. Arcane's upstream
+    #     default DSN is RELATIVE ("file:data/arcane.db?..."): it resolves
+    #     against the process cwd. Upstream containers run with WORKDIR
+    #     /app, but s6-overlay executes run scripts from its own runtime
+    #     service directory (under /run — ephemeral), NOT from /app: the
+    #     database was therefore created OUTSIDE the persistent volume and
+    #     silently vanished at every stop/recreate (real incident:
+    #     environments/agents lost at each restart while the option-set
+    #     admin password kept "working", since every fresh bootstrap reused
+    #     it). Fix, belt and braces: cd /app (the Dockerfile WORKDIR, where
+    #     data/ is the /data symlink) AND pin the DSN to the absolute /data
+    #     path with upstream's exact pragmas (config.go default).
+    cd /app
+    export ARCANE_DATABASE_URL="file:/data/arcane.db?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_txlock=immediate"
+
     # 2. Encryption key. ARCANE_ENCRYPTION_KEY is mandatory upstream
     #    (passphrase >= 32 chars). Generated once from /dev/urandom and
     #    persisted: if it is lost, Arcane can no longer decrypt its stored

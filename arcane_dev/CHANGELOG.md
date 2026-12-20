@@ -14,6 +14,27 @@ bumps — before they are promoted to stable.
 
 _Nothing yet._
 
+## [0.1.5-dev] - 2026-12-20
+
+### Fixed
+
+- **Persistent database location (root cause of the "configuration lost at
+  every restart" incident).** Arcane's upstream default database URL is
+  **relative** (`file:data/arcane.db?...`) and resolves against the
+  process working directory. Upstream containers run with `WORKDIR /app`,
+  but s6-overlay executes run scripts from its own runtime service
+  directory (under `/run`, which is ephemeral) — so the SQLite database
+  was created **outside the persistent `/data` volume** and vanished at
+  every stop/recreate. Consequence observed on real hardware: configured
+  environments/agents disappeared at each restart while the login kept
+  working (every fresh bootstrap re-created the default admin with the
+  `admin_password` option value — the same password). The `run` script
+  now `cd`s to `/app` (where `data/` is the `/data` symlink) **and**
+  exports `ARCANE_DATABASE_URL` pinned to the absolute
+  `file:/data/arcane.db?...` with upstream's exact pragmas (WAL journal,
+  busy timeout, immediate tx lock). Static regression guard added to
+  `tests/test_config_validation.py`.
+
 ## [0.1.4-dev] - 2026-12-20
 
 ### Added

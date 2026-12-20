@@ -21,7 +21,7 @@ _Nothing yet._
 
 - Initial release of the production channel — promoted from
   `arcane_dev/` **0.1.0-dev**, **0.1.1-dev**, **0.1.2-dev**,
-  **0.1.3-dev** + **0.1.4-dev**.
+  **0.1.3-dev**, **0.1.4-dev** + **0.1.5-dev**.
 - Packaging of upstream [Arcane](https://github.com/getarcaneapp/arcane)
   **v3.4.1** (official binary copied unmodified from
   `ghcr.io/getarcaneapp/manager:v3.4.1`; UI embedded, no build needed).
@@ -70,6 +70,14 @@ _Nothing yet._
   Now uses `bashio::info.timezone` (host zone via the Supervisor) and
   never exports an empty `TZ` (Go would force UTC; without `TZ` Arcane
   follows `/etc/localtime`, mounted from the host).
+- **Persistent database location.** Arcane's upstream default database
+  URL is relative (`file:data/arcane.db`) and resolved against the
+  process cwd — which under s6-overlay is an ephemeral runtime service
+  directory, not `/app`: the SQLite database was created outside the
+  persistent volume and vanished at every stop/recreate. The `run`
+  script now `cd`s to `/app` and pins `ARCANE_DATABASE_URL` to the
+  absolute `/data` path (upstream pragmas kept: WAL, busy timeout,
+  immediate tx lock).
 
 ### Notes
 

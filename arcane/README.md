@@ -150,7 +150,7 @@ base-path support, the ingress will be added to this add-on.
 | UI unreachable on 3552 | Dev add-on running simultaneously | Stop/uninstall the other channel (mutually exclusive) |
 | `port is already allocated` | Another service binds 3552 | Change the host port mapping in the add-on config |
 | Login fails / password lost | Credentials unknown or lost | See DOCS.md §Diagnostics; to start over on an EMPTY data folder, set `admin_password` and restart |
-| Login still works but configuration (environments/agents, settings) is gone | The database was missing or invalid at start: Arcane silently re-bootstrapped a fresh one — with `admin_password` set, the recreated admin uses the same password, so the loss is invisible | Restore `/data/arcane.db` from `/data/backups/db-snapshots/` (kept on the data volume) or a Home Assistant backup; the startup log shows a `no valid Arcane database` warning when this happens |
+| Login still works but configuration (environments/agents, settings) is gone | **Add-on < 0.1.5:** the SQLite database was stored outside the persistent volume (upstream default DB URL is cwd-relative; s6-overlay's run-script cwd is ephemeral) — every restart silently reset it, and with `admin_password` set the recreated admin reused the same password | Update to ≥ 0.1.5 and re-create the configuration **once** — it now persists across restarts; `/data/backups/db-snapshots/` guards future losses |
 | Decryption errors after restoring a backup | Encryption key mismatch | Restore `/data/secrets/encryption.key` together with the database |
 | AppArmor denials in `dmesg` | Untested confinement edge case | Please open an issue with the denial lines |
 

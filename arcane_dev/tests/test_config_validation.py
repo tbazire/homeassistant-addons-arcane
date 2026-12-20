@@ -158,6 +158,20 @@ def main():
     check(str(schema.get("ha_docker_access", "")).startswith("bool"),
           "ha_docker_access schema uses the 'bool' type")
 
+    # -- Run script: database persistence guard --------------------------------
+    # Arcane's upstream default DSN is cwd-relative ("file:data/arcane.db");
+    # under s6-overlay the run script's cwd is an ephemeral runtime service
+    # directory, so the database must be pinned to the absolute /data path
+    # (and the process cd'ed to /app for any other relative path), or state
+    # silently resets at every stop/recreate. Regression guard.
+    run_script = (addon_dir / "rootfs/etc/s6-overlay/s6-rc.d/arcane/run").read_text(
+        encoding="utf-8"
+    )
+    check("cd /app" in run_script,
+          "run script cd's to /app before exec (upstream cwd for relative paths)")
+    check('ARCANE_DATABASE_URL="file:/data/arcane.db?' in run_script,
+          "run script pins ARCANE_DATABASE_URL to the absolute /data path")
+
     # -- Repository LICENSE ---------------------------------------------------
     check((repo_root / "LICENSE").is_file(), "LICENSE exists at the repository root")
 
