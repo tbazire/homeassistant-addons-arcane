@@ -57,7 +57,7 @@ FROM ghcr.io/getarcaneapp/manager:${ARCANE_UPSTREAM_VERSION} AS upstream
 # MQTT bridge builder. Cross-compiled on the runner platform (TARGETARCH
 # is provided by buildx; empty in plain `docker build`, which then just
 # compiles for the host — CI always sets it).
-FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS bridge-builder
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS bridge-builder
 ARG TARGETARCH
 WORKDIR /src
 COPY bridge/ ./
