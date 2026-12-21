@@ -56,6 +56,7 @@ REQUIRED_KEYS = [
     "map",
     "options",
     "schema",
+    "services",
 ]
 
 failures = []
@@ -171,6 +172,40 @@ def main():
           "run script cd's to /app before exec (upstream cwd for relative paths)")
     check('ARCANE_DATABASE_URL="file:/data/arcane.db?' in run_script,
           "run script pins ARCANE_DATABASE_URL to the absolute /data path")
+
+    # -- MQTT bridge -------------------------------------------------------------
+    # The bridge is an opt-in, read-only, unprivileged companion process.
+    # These checks pin its security posture in the manifest and run script.
+    check(options.get("mqtt_enabled") is False,
+          "default mqtt_enabled is false (the MQTT bridge is opt-in)")
+    mqtt_schema = schema.get("mqtt") or {}
+    check(isinstance(mqtt_schema, dict) and str(mqtt_schema.get("password", "")).startswith("password"),
+          "mqtt.password schema uses the masked 'password' type")
+    check(isinstance(mqtt_schema, dict) and str(mqtt_schema.get("host", "")).startswith("str"),
+          "mqtt.host is optional (Supervisor broker auto-discovery when empty)")
+    check(options.get("arcane_api_key") == "",
+          "default arcane_api_key is empty (no credential ships in the repo)")
+    check(str(schema.get("arcane_api_key", "")).startswith("password"),
+          "arcane_api_key schema uses the masked 'password' type")
+    poll = options.get("vuln_poll_interval")
+    check(isinstance(poll, int) and 5 <= poll <= 1440,
+          "vuln_poll_interval default is within the documented 5-1440 range")
+    check(config.get("services") == ["mqtt:want"],
+          "services declares mqtt:want (optional broker, started before the add-on)")
+    mqtt_script = (addon_dir / "rootfs/etc/s6-overlay/s6-rc.d/arcane_mqtt/run").read_text(
+        encoding="utf-8"
+    )
+    check("sleep infinity" in mqtt_script,
+          "arcane_mqtt run idles when disabled (no s6 restart loop)")
+    check("arcane_api_key" in mqtt_script and "exit.nok" in mqtt_script,
+          "arcane_mqtt run fails closed when enabled without an API key")
+    check("s6-setuidgid arcane-mqtt" in mqtt_script,
+          "arcane_mqtt drops privileges to the unprivileged arcane-mqtt user")
+    check((repo_root / "bridge" / "cmd" / "arcane-mqtt" / "main.go").is_file(),
+          "MQTT bridge Go source exists (bridge/cmd/arcane-mqtt)")
+    dockerfile = (addon_dir / "Dockerfile").read_text(encoding="utf-8")
+    check("bridge-builder" in dockerfile and "arcane-mqtt" in dockerfile and "adduser" in dockerfile,
+          "Dockerfile builds the bridge binary and creates the unprivileged user")
 
     # -- Repository LICENSE ---------------------------------------------------
     check((repo_root / "LICENSE").is_file(), "LICENSE exists at the repository root")

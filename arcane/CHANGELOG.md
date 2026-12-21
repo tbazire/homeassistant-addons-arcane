@@ -21,7 +21,7 @@ _Nothing yet._
 
 - Initial release of the production channel — promoted from
   `arcane_dev/` **0.1.0-dev**, **0.1.1-dev**, **0.1.2-dev**,
-  **0.1.3-dev**, **0.1.4-dev** + **0.1.5-dev**.
+  **0.1.3-dev**, **0.1.4-dev**, **0.1.5-dev** + **0.1.6-dev**.
 - Packaging of upstream [Arcane](https://github.com/getarcaneapp/arcane)
   **v3.4.1** (official binary copied unmodified from
   `ghcr.io/getarcaneapp/manager:v3.4.1`; UI embedded, no build needed).
@@ -57,11 +57,26 @@ _Nothing yet._
   `admin_password` set the recreated admin uses the same password, so
   such a loss is otherwise invisible (real incident: configured agents
   vanished while the login kept working).
+- **MQTT bridge (opt-in)**: a second s6 longrun in the same container —
+  `arcane-mqtt`, a small static Go binary (source shared at `bridge/`) —
+  polls Arcane's API with **GET requests only** and publishes aggregated
+  vulnerability counts to Home Assistant via **MQTT Discovery**
+  (`mqtt_enabled`, default **false**): one "Arcane" device with 8 sensors
+  (total, actionable, critical/high/medium/low/unknown, last update;
+  per-environment breakdown as attributes). Broker auto-discovered from
+  the Supervisor (Mosquitto add-on) or explicit `mqtt.host`; TLS
+  supported. **Least-privilege auth** via the personal API key of a
+  dedicated Monitor-role user (`X-Api-Key`) — read-only upstream, no
+  container actions. The bridge runs **unprivileged** (uid 913),
+  loopback-only toward Arcane; fails closed on missing key/broker;
+  retained states + LWT + `expire_after` keep sensors honest.
+  Polling every `vuln_poll_interval` minutes (5–1440, default 15).
 - Multi-arch images aarch64 / amd64 / armv7 (armv7 included because
   upstream publishes linux/arm/v7; i386 is not published upstream).
 - CI: per-arch builds with Cosign keyless signing, multi-arch manifest,
   GitHub release wired to this changelog, static config validation tests,
-  yamllint + shellcheck + SPDX header checks.
+  yamllint + shellcheck + SPDX header checks, and a Go lint/test job for
+  the MQTT bridge.
 
 ### Fixed
 

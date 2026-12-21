@@ -55,7 +55,7 @@
 #   https://developers.home-assistant.io/docs/add-ons/configuration
 
 name: Arcane (Dev)
-version: "0.1.5-dev"
+version: "0.1.6-dev"
 slug: arcane_dev
 description: >-
   DEVELOPMENT channel of the Arcane Docker management add-on. Same packaging
@@ -87,8 +87,32 @@ options:
   app_url: ""
   admin_password: ""
   ha_docker_access: false
+  mqtt_enabled: false
+  mqtt:
+    host: ""
+    port: 1883
+    user: ""
+    password: ""
+    ssl: false
+    discovery_prefix: "homeassistant"
+    prefix: "arcane"
+  arcane_api_key: ""
+  vuln_poll_interval: 15
 schema:
   log_level: list(trace|debug|info|warning|error)
   app_url: str?
   admin_password: password?
   ha_docker_access: bool
+  mqtt_enabled: bool
+  mqtt:
+    host: str?
+    port: port?
+    user: str?
+    password: password?
+    ssl: bool
+    discovery_prefix: str
+    prefix: match(^[A-Za-z0-9_\-/]+$)
+  arcane_api_key: password?
+  vuln_poll_interval: int(5,1440)
+services:
+  - mqtt:want

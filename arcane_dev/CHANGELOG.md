@@ -14,6 +14,35 @@ bumps — before they are promoted to stable.
 
 _Nothing yet._
 
+## [0.1.6-dev] - 2026-12-21
+
+### Added
+
+- **MQTT bridge (opt-in)**: a second s6 longrun in the same container —
+  `arcane-mqtt`, a small static Go binary (paho.mqtt.golang, built in the
+  Dockerfile, source shared at `bridge/` between both channels) — polls
+  Arcane's API with **GET requests only** and publishes aggregated
+  vulnerability counts to Home Assistant via **MQTT Discovery**
+  (`mqtt_enabled`, default **false**). Home Assistant gets one "Arcane"
+  device with 8 sensors: total, actionable (critical+high not ignored),
+  critical, high, medium, low, unknown, last update; the total sensor
+  carries a per-environment breakdown as attributes.
+  - Broker auto-discovery through the Supervisor (Mosquitto add-on);
+    an explicit `mqtt.host` wins for external brokers; TLS supported.
+  - **Least-privilege auth**: the bridge authenticates with the personal
+    API key of a dedicated **Monitor-role** user (`X-Api-Key`) — Monitor
+    can only list environments and read vulnerability data; it cannot
+    manage containers, trigger scans or change settings.
+  - **Unprivileged execution**: the bridge runs as uid 913 (`s6-setuidgid`)
+    — no Docker socket, no `/data` access; loopback-only toward Arcane.
+  - **Fail-safe**: fails closed on missing key/broker; retained states +
+    LWT + `expire_after` (3× poll) make sensors *unavailable* instead of
+    stale; per-environment API failures are logged and skipped.
+  - Polling every `vuln_poll_interval` minutes (5–1440, default 15).
+- CI: new `Go bridge` lint job (gofmt, go vet, go test); build workflows
+  switched to the repository root as Docker context (the shared `bridge/`
+  source is copied by path).
+
 ## [0.1.5-dev] - 2026-12-20
 
 ### Fixed

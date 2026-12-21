@@ -95,7 +95,9 @@ jobs:
         id: build
         uses: docker/build-push-action@v7
         with:
-          context: ${{ github.workspace }}/arcane_dev
+          # Repository ROOT as context: the Dockerfile also copies the
+          # shared bridge/ Go source (MQTT bridge) — see arcane_dev/Dockerfile.
+          context: ${{ github.workspace }}
           file: ${{ github.workspace }}/arcane_dev/Dockerfile
           platforms: ${{ matrix.platform }}
           push: ${{ steps.meta.outputs.push == 'true' }}

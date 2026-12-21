@@ -113,12 +113,54 @@ Arcane creates an initial admin user on first start:
 | `app_url` | *(empty)* | Public URL when Arcane is **not** reached through `http://host:3552` (e.g. behind a reverse proxy). Passed to Arcane as `ARCANE_APP_URL`. Leave empty for normal direct access. |
 | `admin_password` | *(empty)* | Initial password of the default `arcane` admin, applied on **first start only** (empty database). Passed to Arcane as `ARCANE_DEFAULT_ADMIN_PASSWORD`; when set, no `initial-admin-password` file is generated. Policy: ≥ 12 chars, upper/lower/digit/symbol. |
 | `ha_docker_access` | `false` | **Opt-in guard.** When **false** (default), Arcane only manages **remote** Docker environments (Arcane agents on other hosts) and cannot touch this Home Assistant box (`ARCANE_LOCAL_DOCKER_ENABLED=false`). Set to **true** to let Arcane manage this box's containers — including system ones. Applies after an add-on restart. |
+| `mqtt_enabled` | `false` | **Opt-in MQTT bridge** (see §MQTT below). When **true**, a separate read-only process polls Arcane's API and publishes vulnerability counts to Home Assistant via MQTT Discovery. Requires `arcane_api_key` and an MQTT broker (Mosquitto add-on auto-discovered). |
+| `mqtt.host` / `mqtt.port` | *(empty)* / `1883` | Broker address. Leave the host **empty** to auto-discover the Mosquitto broker add-on through the Supervisor; an explicit host always wins (external broker). |
+| `mqtt.user` / `mqtt.password` | *(empty)* | Broker credentials (masked password; only used when a username is set). |
+| `mqtt.ssl` | `false` | Connect to the broker over TLS (system CA store; typically port 8883). |
+| `mqtt.discovery_prefix` | `homeassistant` | HA MQTT Discovery prefix. |
+| `mqtt.prefix` | `arcane` | Prefix of the bridge's state topics (`arcane/vulnerabilities/…`, `arcane/bridge/status`). |
+| `arcane_api_key` | *(empty)* | **Required when the bridge is ON.** Personal API key (`arc_…`) of a dedicated **Monitor-role** user created in Arcane — see §MQTT below. Masked in the UI, never logged. |
+| `vuln_poll_interval` | `15` | Polling period in minutes (5–1440). Sensors go *unavailable* after 3 intervals without an update. |
 
 **Note — no Home Assistant ingress (yet):** upstream Arcane does not support
 serving the UI under a base path
 ([getarcaneapp/arcane#4073](https://github.com/getarcaneapp/arcane/discussions/4073)),
 so the add-on exposes the direct port `3552` instead. When upstream lands
 base-path support, the ingress will be added to this add-on.
+
+## MQTT — vulnerability data in Home Assistant
+
+An **opt-in bridge** (`mqtt_enabled`, default **false**) runs inside the
+same container, next to Arcane. It polls Arcane's API (**GET requests
+only**) every `vuln_poll_interval` minutes and publishes the aggregated
+vulnerability counts of every environment (local + agents) to MQTT
+Discovery — Home Assistant then shows an **Arcane** device with 8 sensors:
+total, actionable (critical+high not ignored), critical, high, medium, low,
+unknown, and last update. The *total* sensor carries a per-environment
+breakdown as attributes.
+
+**Setup**
+
+1. Install the **Mosquitto broker** add-on (or use an external broker via
+   `mqtt.host`) — auto-discovery means no other broker setting is needed.
+2. In Arcane's UI, create a **dedicated user with the Monitor role**, then
+   create a **personal API key** for it. Monitor can list environments and
+   read vulnerability data — it **cannot** manage containers, trigger
+   scans or change settings, so even a leaked key stays read-only.
+3. Paste the key into the `arcane_api_key` option, turn `mqtt_enabled` on,
+   save and restart the add-on.
+
+**Security posture**
+
+- Read-only by construction: the bridge performs GET requests only — it
+  never triggers scans and never touches containers.
+- Runs as an **unprivileged user** (uid 913): no access to the Docker
+  socket, no write access to `/data`.
+- Talks to Arcane over **loopback only**; no port is exposed.
+- Credentials (`arcane_api_key`, `mqtt.password`) are masked in the UI and
+  never logged.
+- Sensors go **unavailable** (last-will + expiry) when the bridge or the
+  broker dies — never stale values.
 
 ## Security
 
@@ -144,6 +186,9 @@ base-path support, the ingress will be added to this add-on.
 - Published images are **signed with Sigstore Cosign** (keyless, GitHub
   Actions OIDC) and assembled into a multi-arch manifest
   (`cosign verify ghcr.io/tbazire/arcane-dev:<version>`).
+- The optional MQTT bridge is **read-only and unprivileged**: GET requests
+  only, uid 913, loopback-only toward Arcane, masked credentials, sensors
+  go unavailable instead of showing stale values.
 
 ## Troubleshooting
 
@@ -154,6 +199,9 @@ base-path support, the ingress will be added to this add-on.
 | `port is already allocated` | Another service binds 3552 | Change the host port mapping in the add-on config |
 | Login fails / password lost | Credentials unknown or lost | See DOCS.md §Diagnostics; to start over on an EMPTY data folder, set `admin_password` and restart |
 | Login still works but configuration (environments/agents, settings) is gone | **Add-on < 0.1.5-dev:** the SQLite database was stored outside the persistent volume (upstream default DB URL is cwd-relative; s6-overlay's run-script cwd is ephemeral) — every restart silently reset it, and with `admin_password` set the recreated admin reused the same password | Update to ≥ 0.1.5-dev and re-create the configuration **once** — it now persists across restarts; `/data/backups/db-snapshots/` guards future losses |
+| No "Arcane" device in Home Assistant | Bridge disabled, no broker reachable, or the MQTT integration listens on another broker than the bridge | Check the logs for `MQTT bridge disabled` / broker errors; make sure HA's MQTT integration points at the SAME broker (discovery prefix `homeassistant`) |
+| Bridge logs `HTTP 401`/`403` | Invalid/expired API key, or the key's user lacks Monitor permissions (needs `environments:list` + `vulnerabilities:list`) | Re-create the personal API key of the Monitor user and update the `arcane_api_key` option |
+| Sensors stay empty / counts of 0 | No vulnerability scan has run yet (scans are daily-scheduled or manual in Arcane), or the local environment is disabled (`ha_docker_access` off) and no agents exist | Trigger a scan from Arcane's UI or wait for the schedule; remote agents report independently |
 | Decryption errors after restoring a backup | Encryption key mismatch | Restore `/data/secrets/encryption.key` together with the database |
 | AppArmor denials in `dmesg` | Untested confinement edge case | Please open an issue with the denial lines |
 

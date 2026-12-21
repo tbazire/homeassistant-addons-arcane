@@ -36,3 +36,56 @@ configuration:
       the containers of THIS box (Home Assistant core, supervisor and
       add-ons) — it can then start, stop or remove any of them, including
       system containers. Applies after an add-on restart.
+  mqtt_enabled:
+    name: MQTT bridge (vulnerabilities to Home Assistant)
+    description: >-
+      OFF by default. When ON, a separate read-only bridge polls Arcane's
+      API and publishes vulnerability counts to Home Assistant via MQTT
+      Discovery (device "Arcane"). It only performs GET requests, runs as
+      an unprivileged user, and needs an Arcane API key (see below) plus
+      an MQTT broker (the Mosquitto add-on is auto-discovered).
+  mqtt:
+    name: MQTT connection
+    description: >-
+      Broker settings. Leave the host empty to auto-discover the Mosquitto
+      broker add-on through the Supervisor; set it only to target an
+      external broker (which overrides the discovery).
+  mqtt.host:
+    name: Broker host (optional)
+    description: >-
+      Hostname or IP of an external MQTT broker. Leave empty to use the
+      broker auto-discovered from the Supervisor (Mosquitto add-on). An
+      explicit host always wins over the auto-discovery.
+  mqtt.port:
+    name: Broker port
+    description: Broker port. Default 1883 (8883 is common with TLS).
+  mqtt.user:
+    name: Broker username (optional)
+    description: Username for the broker. Only used with an explicit host or when the discovered broker requires credentials.
+  mqtt.password:
+    name: Broker password (optional)
+    description: Password for the broker user. Stored masked; never logged.
+  mqtt.ssl:
+    name: Broker TLS (ssl)
+    description: Connect to the broker over TLS using the system certificate store. Typical port with TLS is 8883.
+  mqtt.discovery_prefix:
+    name: Discovery prefix
+    description: Home Assistant MQTT Discovery prefix. Keep "homeassistant" unless your MQTT integration listens on another prefix.
+  mqtt.prefix:
+    name: Topic prefix
+    description: Prefix of the bridge's state topics (arcane/vulnerabilities/... and arcane/bridge/status).
+  arcane_api_key:
+    name: Arcane API key (required when the bridge is ON)
+    description: >-
+      Personal API key of a dedicated Monitor-role user created in Arcane
+      (User menu → API keys). Monitor can list environments and read
+      vulnerability summaries — it cannot manage containers, trigger
+      scans or change settings, so even a leaked key stays read-only.
+      Stored masked; never logged.
+  vuln_poll_interval:
+    name: Vulnerability polling (minutes)
+    description: >-
+      How often the bridge reads the vulnerability summaries (5-1440
+      minutes, default 15). Values are published with retained MQTT
+      messages; sensors go "unavailable" if no update arrives for 3
+      intervals.

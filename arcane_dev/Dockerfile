@@ -15,11 +15,26 @@
 #   - BuildKit resolves the COPY --from image manifest for the target
 #     platform, so the per-arch CI build (buildx + QEMU) automatically
 #     picks the amd64/arm64/armv7 upstream binary.
+#   - A second artifact rides in the same container: the `arcane-mqtt`
+#     bridge (source: bridge/ at the repository root, shared by both
+#     channels). It is a small static Go binary polled by its own s6
+#     service; it only performs GET requests against Arcane's loopback
+#     API and publishes to MQTT. The builder stage runs on the CI
+#     runner's platform and cross-compiles via TARGETARCH — no QEMU for
+#     the Go build; only the runtime stage emulates armv7. go.sum is
+#     committed: `go mod download` verifies every module against it (and
+#     the sum.golang.org checksum database), keeping builds reproducible.
 #   - Runtime = Home Assistant base image (s6-overlay v3 + bashio), per
-#     architecture via BUILD_FROM (injected by the CI workflow). The
-#     process runs as root inside the container: the Supervisor mounts the
-#     Docker socket root-only (docker_api) and Arcane must be able to use
-#     it. Confinement = container boundary + custom AppArmor profile.
+#     architecture via BUILD_FROM (injected by the CI workflow). Two
+#     processes: Arcane runs as root (the Supervisor mounts the Docker
+#     socket root-only; docker_api), the MQTT bridge runs as the
+#     unprivileged user `arcane-mqtt` (uid 913) — it needs neither the
+#     socket nor /data. Confinement = container boundary + custom
+#     AppArmor profile.
+#
+# NOTE: this Dockerfile is built with the REPOSITORY ROOT as build context
+# (see .github/workflows/build-dev.yaml): `bridge/` is shared by both
+# channels and `arcane_dev/rootfs/` is copied by its path.
 #
 # Bumping the packaged Arcane version = changing ARCANE_UPSTREAM_VERSION
 # below. Done first in this dev channel, validated on real hardware, then
@@ -39,15 +54,27 @@ ARG ARCANE_UPSTREAM_VERSION=v3.4.1
 # ARG must be consumed by a FROM instead.
 FROM ghcr.io/getarcaneapp/manager:${ARCANE_UPSTREAM_VERSION} AS upstream
 
+# MQTT bridge builder. Cross-compiled on the runner platform (TARGETARCH
+# is provided by buildx; empty in plain `docker build`, which then just
+# compiles for the host — CI always sets it).
+FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS bridge-builder
+ARG TARGETARCH
+WORKDIR /src
+COPY bridge/ ./
+RUN go mod download \
+    && CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH}" \
+       go build -trimpath -ldflags="-s -w" -o /out/arcane-mqtt ./cmd/arcane-mqtt
+
 # hadolint ignore=DL3006
 FROM ${BUILD_FROM}
 ARG BUILD_FROM
 ARG BUILD_ARCH
 ARG BUILD_VERSION
 
-# Runtime dependencies of the upstream binary on a minimal Alpine base:
-#   - ca-certificates: outbound TLS (registry checks, agent links, webhooks)
-#   - tzdata:          resolve the IANA zone name provided by bashio::timezone
+# Runtime dependencies of the binaries on a minimal Alpine base:
+#   - ca-certificates: outbound TLS (registry checks, agent links,
+#     webhooks, MQTT over TLS for the bridge)
+#   - tzdata:          resolve the IANA zone name provided by bashio
 #   - git:             Arcane deploys Compose stacks from git repositories;
 #                      used only if the feature shells out, harmless otherwise
 RUN apk add --no-cache ca-certificates tzdata git
@@ -59,19 +86,26 @@ RUN apk add --no-cache ca-certificates tzdata git
 # Arcane persists therefore survives restarts and HA backups.
 WORKDIR /app
 COPY --from=upstream /app/arcane /usr/local/bin/arcane
-RUN chmod 0755 /usr/local/bin/arcane \
+COPY --from=bridge-builder /out/arcane-mqtt /usr/local/bin/arcane-mqtt
+RUN chmod 0755 /usr/local/bin/arcane /usr/local/bin/arcane-mqtt \
+    && adduser -D -H -u 913 -s /sbin/nologin arcane-mqtt \
     && mkdir -p /data \
     && ln -sfn /data /app/data
 
-# Native s6-rc service (not the legacy /etc/services.d layout): the add-on
-# is a longrun supervised by s6-rc itself, which delivers SIGTERM to the
-# service process on stop. The `timeout-stop` file (15000 ms) is the
-# graceful-shutdown budget; it stays under the add-on `timeout: 30` so HA
-# never flags the add-on as errored on shutdown. `dependencies.d/` files
-# guarantee /data is mounted and HA's cont-init scripts ran before we read
-# options; `user/contents.d/` includes the service in the boot bundle.
-COPY rootfs/ /
-RUN chmod +x /etc/s6-overlay/s6-rc.d/arcane/run
+# Native s6-rc services (not the legacy /etc/services.d layout):
+#   - arcane:      the manager longrun, supervised by s6-rc, which delivers
+#                  SIGTERM on stop. The `timeout-stop` file (15000 ms) is
+#                  the graceful-shutdown budget; it stays under the add-on
+#                  `timeout: 30` so HA never flags the add-on as errored on
+#                  shutdown. `dependencies.d/` files guarantee /data is
+#                  mounted and HA's cont-init scripts ran before we read
+#                  options; `user/contents.d/` includes services in the
+#                  boot bundle.
+#   - arcane_mqtt: the MQTT bridge longrun (non-root); it depends on
+#                  `arcane` so the API is up before it polls.
+COPY arcane_dev/rootfs/ /
+RUN chmod +x /etc/s6-overlay/s6-rc.d/arcane/run \
+             /etc/s6-overlay/s6-rc.d/arcane_mqtt/run
 
 # OCI + HA labels.
 LABEL io.hass.name="Arcane (Dev)" \

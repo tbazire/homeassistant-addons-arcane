@@ -43,7 +43,8 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t scripts < <(find arcane arcane_dev \
-               -path '*s6-rc.d/arcane/run' -type f | sort)
+               \( -path '*s6-rc.d/arcane/run' -o -path '*s6-rc.d/arcane_mqtt/run' \) \
+               -type f | sort)
           echo "Checking ${#scripts[@]} script(s):"
           printf '  %s\n' "${scripts[@]}"
           # --shell=bash: the s6-overlay shebang (`with-contenv bashio`) is
@@ -62,11 +63,13 @@ jobs:
         run: |
           set -euo pipefail
           missing=0
-          # Scope: shell/python sources in the add-on folders + every YAML
-          # file in the repository (workflows included — they are ours).
+          # Scope: shell/python sources in the add-on folders, the Go
+          # bridge source, and every YAML file in the repository
+          # (workflows included — they are ours).
           tmp="$(mktemp)"
           find arcane arcane_dev \
                -type f \( -name '*.sh' -o -name '*.py' \) >> "${tmp}"
+          find bridge -type f -name '*.go' >> "${tmp}"
           find . -type f -name '*.yaml' \
                  -not -path './.git/*' >> "${tmp}"
           echo "Scoped files: $(wc -l < "${tmp}")"
@@ -127,3 +130,32 @@ jobs:
       - name: Run config validation tests
         working-directory: ${{ matrix.addon }}/tests
         run: python test_config_validation.py
+
+  bridge-go:
+    name: Go bridge (gofmt, vet, tests)
+    runs-on: ubuntu-latest
+    container:
+      image: golang:1.24-alpine
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install git (required by go mod)
+        run: apk add --no-cache git
+
+      - name: gofmt check
+        working-directory: bridge
+        run: |
+          set -euo pipefail
+          unformatted="$(gofmt -l .)"
+          if [ -n "${unformatted}" ]; then
+            echo "gofmt needed on:" && echo "${unformatted}" && exit 1
+          fi
+
+      - name: go vet
+        working-directory: bridge
+        run: go vet ./...
+
+      - name: go test
+        working-directory: bridge
+        run: go test ./...

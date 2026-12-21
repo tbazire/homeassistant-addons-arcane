@@ -18,13 +18,20 @@ Home Assistant Supervisor
         │  └─ /var/run/docker.sock     (docker_api, root-only)
         ▼
 s6-overlay v3 (/init, root)  —  base: ghcr.io/home-assistant/<arch>-base:3.21
-        └─ s6-rc: arcane (longrun, timeout-stop 15000 ms)
+        ├─ s6-rc: arcane (longrun, timeout-stop 15000 ms)
+        │       └─ run (with-contenv bashio)
+        │               ├─ prepares /data layout, generates encryption key
+        │               ├─ exports ARCANE_* environment variables
+        │               └─ exec /usr/local/bin/arcane   (root, PUID/PGID=0)
+        │                       ├─ HTTP listener 0.0.0.0:3552 (UI + REST API)
+        │                       └─ Docker Engine API over /var/run/docker.sock
+        └─ s6-rc: arcane_mqtt (longrun, non-root uid 913, opt-in)
                 └─ run (with-contenv bashio)
-                        ├─ prepares /data layout, generates encryption key
-                        ├─ exports ARCANE_* environment variables
-                        └─ exec /usr/local/bin/arcane   (root, PUID/PGID=0)
-                                ├─ HTTP listener 0.0.0.0:3552 (UI + REST API)
-                                └─ Docker Engine API over /var/run/docker.sock
+                        ├─ idles when disabled; fails closed on bad config
+                        ├─ exports MQTT_*/BRIDGE_* environment variables
+                        └─ exec s6-setuidgid arcane-mqtt /usr/local/bin/arcane-mqtt
+                                ├─ GET loopback 127.0.0.1:3552 (read-only API client)
+                                └─ MQTT publisher (QoS 1, retained, LWT)
 ```
 
 The Arcane binary is the **official upstream release**, copied unmodified
@@ -130,9 +137,51 @@ loss/corruption — it cannot recover a deliberately wiped data folder.
 | *(fixed)* | `PUID=0`, `PGID=0` | Keep root: the Docker socket is root-only |
 | *(fixed)* | `TZ` | `bashio::info.timezone` (Supervisor), else `/etc/localtime` |
 | *(generated)* | `ARCANE_ENCRYPTION_KEY` | See above |
+| *(bridge)* | `MQTT_HOST/PORT/USERNAME/PASSWORD/SSL/CLIENT_ID/DISCOVERY_PREFIX/TOPIC_PREFIX` | Broker config resolved by the `arcane_mqtt` run script (explicit `mqtt.host` wins over Supervisor auto-discovery) |
+| *(bridge)* | `BRIDGE_ARCANE_URL`, `BRIDGE_ARCANE_API_KEY`, `BRIDGE_POLL_SECONDS` | Loopback Arcane URL, Monitor-role API key, poll period (`vuln_poll_interval` × 60 s) |
 
 Everything else is left at upstream defaults on purpose (minimal surface,
 upstream-comparable behavior).
+
+## MQTT bridge
+
+The optional bridge (`mqtt_enabled`, default **false**) is a second s6
+longrun in the same container. When disabled it idles (`sleep infinity` —
+no s6 restart loop); when enabled it **fails closed** on missing
+configuration (API key, resolvable broker), resolves the broker (explicit
+`mqtt.host` first, else Supervisor auto-discovery of the Mosquitto add-on),
+exports the configuration as environment variables and execs
+`/usr/local/bin/arcane-mqtt` as the unprivileged `arcane-mqtt` user
+(uid 913 — no Docker socket, no `/data` access).
+
+- **Read-only**: GET requests only, against `http://127.0.0.1:3552` —
+  `GET /api/environments` then `GET /api/agents/{id}/vulnerabilities/summary`
+  per active environment (upstream v3.4.1 endpoints). It aggregates counts
+  across environments; per-environment failures are logged and skipped.
+- **Topics** (prefix `arcane` configurable):
+  - `arcane/vulnerabilities/{total,actionable,critical,high,medium,low,unknown}`
+    — counts, retained, QoS 1;
+  - `arcane/vulnerabilities/last_computed` — ISO-8601 timestamp;
+  - `arcane/vulnerabilities/environments` — per-environment JSON (attached
+    to the `total` sensor as attributes);
+  - `arcane/bridge/status` — LWT `online`/`offline` (retained).
+- **Discovery**: `<discovery_prefix>/sensor/arcane_mqtt/<unique_id>/config`,
+  a single device (`identifiers: [arcane-addon]`), `availability_topic` =
+  `arcane/bridge/status`, `expire_after` = 3× the poll interval — a dead
+  or stalled bridge turns the sensors *unavailable*, never stale.
+- **Least privilege upstream**: the API key should be the **personal key
+  of a dedicated Monitor-role user** — upstream scopes Monitor to
+  `environments:list/read` + `vulnerabilities:list/read` (no container
+  action, no scan trigger, no settings). Keys are stored SHA-256-hashed
+  upstream; the raw key is shown once at creation.
+- **Local environment**: with `ha_docker_access` false (default) the local
+  environment (`"0"`) refuses the summary request — the bridge logs it and
+  publishes remote environments only. Local *scans* additionally require
+  the guard ON (Trivy runs through the local Docker daemon upstream).
+- **Supply chain**: `go.sum` is committed and every module is
+  checksum-verified at build time (`go mod download`, plus the
+  sum.golang.org database); the binary is static (`CGO_ENABLED=0`,
+  `-trimpath -ldflags="-s -w"`).
 
 ## Lifecycle
 
@@ -243,6 +292,9 @@ control panel "safe" if credentials are weak.
 | Decryption errors on secrets | Database restored without its encryption key | Restore `/data/secrets/encryption.key` together with `/data/arcane.db` |
 | AppArmor denials in `dmesg` (`DENIED` … `apparmor="DENIED"`) | Confinement too tight for a path/operation | Open an issue with the denial lines; profile updated in the next `-dev` release |
 | Add-on stuck in `starting` | First-start migrations exceed 30 s (slow storage) | Check logs; increase `timeout` only if confirmed — report it first |
+| No "Arcane" device in HA; bridge logs broker errors | No broker running, wrong `mqtt.host`, or HA's MQTT integration listens on another broker | Install Mosquitto (auto-discovery) or set `mqtt.host`; point HA's MQTT integration at the SAME broker |
+| Bridge logs `GET /api/...: HTTP 401` | API key invalid, expired, or its user lacks Monitor permissions (`environments:list` + `vulnerabilities:list`) | Re-create the Monitor user's personal API key in Arcane and update `arcane_api_key` |
+| Sensors available but always 0 | No vulnerability scan has run yet (daily schedule or manual in Arcane), or local env disabled + no agents | Trigger a scan from Arcane's UI; remote agents report independently |
 
 ## Test plan
 

@@ -1,0 +1,85 @@
+#!/usr/bin/with-contenv bashio
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tommy Bazire
+#
+# s6 service entrypoint for the arcane_mqtt bridge (production channel).
+#
+# Responsibilities:
+#   1. No-op when the bridge is disabled (mqtt_enabled, default false):
+#      sleep forever instead of exiting, so s6 does not restart-loop.
+#   2. Fail closed on incomplete configuration: a resolvable MQTT broker
+#      AND an Arcane API key are mandatory before anything starts.
+#   3. Resolve the broker: explicit mqtt.host option first, else the
+#      Supervisor service registry (Mosquitto add-on auto-discovery).
+#   4. Export the configuration as environment variables and exec the
+#      bridge binary as an UNPRIVILEGED user: it needs neither the Docker
+#      socket nor /data, so it runs with the least rights possible.
+#
+# Security:
+#   - Secrets (API key, MQTT password) only travel as environment
+#     variables. They are NEVER logged — only host:port is.
+#   - The bridge performs GET requests only: it can read vulnerability
+#     summaries, nothing else. With a Monitor-role API key it cannot
+#     manage containers, scan, or change any setting.
+
+set -euo pipefail
+
+main() {
+    if ! bashio::config.true 'mqtt_enabled'; then
+        bashio::log.info "MQTT bridge disabled (mqtt_enabled is false) — idling"
+        exec /bin/sleep infinity
+    fi
+
+    # 1. API key (fail closed). Created in Arcane's UI from a dedicated
+    #    Monitor-role user: the key can list environments and read
+    #    vulnerability summaries — nothing else.
+    local api_key
+    api_key="$(bashio::config 'arcane_api_key')"
+    if [ -z "${api_key}" ]; then
+        bashio::exit.nok "mqtt_enabled is true but arcane_api_key is empty: create a Monitor-role user with a personal API key in Arcane, then set it in the add-on options"
+    fi
+
+    # 2. Broker resolution: an explicit mqtt.host always wins, otherwise
+    #    the Supervisor auto-discovers the Mosquitto add-on. NB:
+    #    bashio::services exits non-zero when no MQTT service is
+    #    registered — the `if !` catches that as a hard config error.
+    local host port username password ssl
+    if bashio::config.has_value 'mqtt.host'; then
+        host="$(bashio::config 'mqtt.host')"
+        port="$(bashio::config 'mqtt.port')"
+        username="$(bashio::config 'mqtt.user')"
+        password="$(bashio::config 'mqtt.password')"
+        if bashio::config.true 'mqtt.ssl'; then ssl="true"; else ssl="false"; fi
+    else
+        bashio::log.info "mqtt.host is empty: resolving the broker from the Supervisor (Mosquitto add-on)"
+        if ! host="$(bashio::services 'mqtt' 'host')" || [ -z "${host}" ]; then
+            bashio::exit.nok "no MQTT broker available: install the Mosquitto broker add-on or set mqtt.host"
+        fi
+        port="$(bashio::services 'mqtt' 'port')"
+        username="$(bashio::services 'mqtt' 'username')"
+        password="$(bashio::services 'mqtt' 'password')"
+        ssl="$(bashio::services 'mqtt' 'ssl')"
+    fi
+    if [ -z "${port}" ]; then port=1883; fi
+
+    # 3. Export the configuration. Secrets are exported only when
+    #    non-empty and never appear in any log line.
+    export MQTT_HOST="${host}"
+    export MQTT_PORT="${port}"
+    export MQTT_CLIENT_ID="arcane-mqtt"
+    export MQTT_DISCOVERY_PREFIX="$(bashio::config 'mqtt.discovery_prefix')"
+    export MQTT_TOPIC_PREFIX="$(bashio::config 'mqtt.prefix')"
+    if [ -n "${username}" ]; then export MQTT_USERNAME="${username}"; fi
+    if [ -n "${password}" ]; then export MQTT_PASSWORD="${password}"; fi
+    if [ "${ssl}" = "true" ] || [ "${ssl}" = "1" ]; then export MQTT_SSL=true; fi
+    export BRIDGE_ARCANE_URL="http://127.0.0.1:3552"
+    export BRIDGE_ARCANE_API_KEY="${api_key}"
+    export BRIDGE_POLL_SECONDS="$(($(bashio::config 'vuln_poll_interval') * 60))"
+
+    bashio::log.info "MQTT bridge starting: broker ${host}:${port} (ssl=${ssl:-false}), poll=${BRIDGE_POLL_SECONDS}s"
+    # Drop privileges: the bridge needs neither the Docker socket, nor
+    # /data, nor root. The exported environment survives the uid drop.
+    exec s6-setuidgid arcane-mqtt /usr/local/bin/arcane-mqtt
+}
+
+main "$@"

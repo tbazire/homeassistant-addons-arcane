@@ -78,6 +78,25 @@ Legend: `[ ]` to do · `[x]` done · `[!]` skipped (justify below).
 - [ ] Encryption key never appears in logs
 - [ ] `admin_password` never appears in the add-on logs
 
+## 8b. MQTT bridge (opt-in)
+
+- [ ] Bridge OFF by default: add-on start logs `MQTT bridge disabled
+      (mqtt_enabled is false) — idling`; no MQTT connection attempted
+- [ ] Enabled WITHOUT an API key: add-on fails to start with the explicit
+      `arcane_api_key` error (fail closed)
+- [ ] Enabled WITHOUT any broker (`mqtt.host` empty, no Mosquitto):
+      explicit `no MQTT broker available` error (fail closed)
+- [ ] With Mosquitto installed and a Monitor-role API key set: logs show
+      `MQTT bridge starting: broker <host>:<port>` then poll lines; the
+      bridge process runs as uid 913 (check with `ps` inside the container)
+- [ ] Home Assistant shows the **Arcane** device with 8 sensors
+      (total, actionable, critical, high, medium, low, unknown, last update)
+- [ ] Sensor values match Arcane's own Vulnerabilities page
+- [ ] The total sensor's attributes break the counts down per environment
+- [ ] Stopping the bridge (or the broker) flips the sensors to
+      **unavailable** (LWT + expire_after) — never stale values
+- [ ] The MQTT password and the Arcane API key NEVER appear in the logs
+
 ## 9. Release only (tag dev-v*)
 
 - [ ] CI build (3 arches) green; per-arch images + multi-arch manifest pushed
