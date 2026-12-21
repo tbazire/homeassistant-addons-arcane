@@ -206,6 +206,9 @@ def main():
     dockerfile = (addon_dir / "Dockerfile").read_text(encoding="utf-8")
     check("bridge-builder" in dockerfile and "arcane-mqtt" in dockerfile and "adduser" in dockerfile,
           "Dockerfile builds the bridge binary and creates the unprivileged user")
+    check('com.getarcaneapp.arcane="true"' in dockerfile,
+          "Dockerfile carries the upstream Arcane manager label "
+          "(self-container detection needed by the Trivy scanner)")
 
     # -- Repository LICENSE ---------------------------------------------------
     check((repo_root / "LICENSE").is_file(), "LICENSE exists at the repository root")

@@ -116,4 +116,16 @@ LABEL io.hass.name="Arcane" \
       org.opencontainers.image.source="https://github.com/tbazire/homeassistant-addons-arcane" \
       org.opencontainers.image.licenses="Apache-2.0"
 
+# Upstream Arcane manager label (docker/Dockerfile upstream carries the
+# same one). Arcane uses it to FIND ITS OWN CONTAINER through the Docker
+# API (self-container detection): it is required for the vulnerability
+# scanner, which must resolve the daemon-visible host path of the mounted
+# Docker socket before bind-mounting it into its Trivy helper containers
+# — without the label, scans fail with "failed to resolve socket path ...
+# to a daemon-visible host path" (the add-on cannot use cgroup:host and
+# its hostname is not a container name, so the label is the only working
+# detection path). HA ignores image labels; the value must stay "true"
+# (upstream filters on label=com.getarcaneapp.arcane=true).
+LABEL com.getarcaneapp.arcane="true"
+
 # No CMD/ENTRYPOINT: provided by the HA base image (s6-overlay v3 [/init]).

@@ -221,5 +221,5 @@ Apache-2.0 for the packaging — see
 released under the BSD-3-Clause license — see [NOTICE](../NOTICE).
 
 [channel_dev]: https://img.shields.io/badge/channel-dev-orange
-[version_dev]: https://img.shields.io/badge/version-0.1.0--dev-blue
+[version_dev]: https://img.shields.io/badge/version-0.1.7--dev-blue
 [license_badge]: https://img.shields.io/badge/license-Apache--2.0-green

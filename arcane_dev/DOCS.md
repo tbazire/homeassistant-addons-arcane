@@ -257,12 +257,18 @@ control panel "safe" if credentials are weak.
 - **Operational warnings** (documented in the README): never
   stop/remove/restart `homeassistant` or `supervisor` containers from
   Arcane; never enable auto-update on system containers.
+- **Trivy helper containers**: running a local vulnerability scan makes
+  Arcane create ephemeral Trivy containers through the Docker daemon (it
+  bind-mounts the socket into them — that is why self-container detection
+  must work). This is upstream's design; the helper uses Arcane's pinned
+  Trivy tooling image and lives only for the scan. Same trust boundary as
+  Arcane itself, which can already create containers.
 
 ## Known limitations & deviations from upstream compose
 
 | Upstream recommendation | This add-on | Impact |
 |--------------------------|-------------|--------|
-| `cgroup: host` | Not available to HA add-ons | Arcane's **self**-container detection (self-update, marking its own container) is less reliable. Everything else works. |
+| `cgroup: host` | Not available to HA add-ons | Cgroup-based self-container detection is unavailable; the image carries the upstream `com.getarcaneapp.arcane="true"` label instead, which Arcane uses to find its own container through the Docker API (required by the vulnerability scanner — see §Diagnostics). |
 | Ingress / reverse-proxy sub-path | Not supported upstream (#4073) | Direct port 3552 only; will be revisited when upstream merges base-path support. |
 | Native TLS / `ssl:` options | Not exposed | Front Arcane with your own reverse proxy; set `app_url` so generated links stay correct. |
 | Docker socket proxy | Not used | The real socket is mounted (root-only). This is inherent to running inside HA OS. |
@@ -295,6 +301,7 @@ control panel "safe" if credentials are weak.
 | No "Arcane" device in HA; bridge logs broker errors | No broker running, wrong `mqtt.host`, or HA's MQTT integration listens on another broker | Install Mosquitto (auto-discovery) or set `mqtt.host`; point HA's MQTT integration at the SAME broker |
 | Bridge logs `GET /api/...: HTTP 401` | API key invalid, expired, or its user lacks Monitor permissions (`environments:list` + `vulnerabilities:list`) | Re-create the Monitor user's personal API key in Arcane and update `arcane_api_key` |
 | Sensors available but always 0 | No vulnerability scan has run yet (daily schedule or manual in Arcane), or local env disabled + no agents | Trigger a scan from Arcane's UI; remote agents report independently |
+| Scan fails: `failed to resolve socket path "/var/run/docker.sock" to a daemon-visible host path` | Arcane could not identify its own container (image without the Arcane manager label — add-ons < 0.1.7-dev) | Update to ≥ 0.1.7-dev: the image carries the upstream `com.getarcaneapp.arcane="true"` label, self-detection and Trivy socket resolution work |
 
 ## Test plan
 

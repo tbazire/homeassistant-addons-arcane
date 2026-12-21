@@ -14,6 +14,23 @@ bumps — before they are promoted to stable.
 
 _Nothing yet._
 
+## [0.1.7-dev] - 2026-12-21
+
+### Fixed
+
+- Local vulnerability scans failed with `failed to resolve socket path
+  "/var/run/docker.sock" to a daemon-visible host path`. Upstream Trivy
+  scanning creates helper containers through the Docker daemon and must
+  resolve the daemon-visible host path of the mounted socket by
+  identifying Arcane's own container — cgroup-based detection is
+  unavailable to HA add-ons (no `cgroup: host`) and the hostname is not a
+  container name, so the image now carries the upstream manager label
+  `com.getarcaneapp.arcane="true"` (the same label the official upstream
+  image sets). Arcane finds itself through the Docker API label filter,
+  reads its own mounts and resolves the socket correctly. Bonus: the
+  scanner's auto-detected network mode now uses real container data
+  instead of the bridge fallback.
+
 ## [0.1.6-dev] - 2026-12-21
 
 ### Added

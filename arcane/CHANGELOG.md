@@ -21,7 +21,8 @@ _Nothing yet._
 
 - Initial release of the production channel — promoted from
   `arcane_dev/` **0.1.0-dev**, **0.1.1-dev**, **0.1.2-dev**,
-  **0.1.3-dev**, **0.1.4-dev**, **0.1.5-dev** + **0.1.6-dev**.
+  **0.1.3-dev**, **0.1.4-dev**, **0.1.5-dev**, **0.1.6-dev** +
+  **0.1.7-dev**.
 - Packaging of upstream [Arcane](https://github.com/getarcaneapp/arcane)
   **v3.4.1** (official binary copied unmodified from
   `ghcr.io/getarcaneapp/manager:v3.4.1`; UI embedded, no build needed).
@@ -93,6 +94,13 @@ _Nothing yet._
   script now `cd`s to `/app` and pins `ARCANE_DATABASE_URL` to the
   absolute `/data` path (upstream pragmas kept: WAL, busy timeout,
   immediate tx lock).
+- **Local vulnerability scans.** Upstream Trivy scanning must identify
+  Arcane's own container to resolve the daemon-visible host path of the
+  mounted Docker socket; cgroup detection is unavailable to HA add-ons,
+  so scans failed with `failed to resolve socket path … to a
+  daemon-visible host path`. The image carries the upstream manager
+  label `com.getarcaneapp.arcane="true"`, letting Arcane find itself
+  through the Docker API (and derive the scanner's network mode).
 
 ### Notes
 
