@@ -67,8 +67,13 @@ main() {
     export MQTT_HOST="${host}"
     export MQTT_PORT="${port}"
     export MQTT_CLIENT_ID="arcane-mqtt-dev"
-    export MQTT_DISCOVERY_PREFIX="$(bashio::config 'mqtt.discovery_prefix')"
-    export MQTT_TOPIC_PREFIX="$(bashio::config 'mqtt.prefix')"
+    # NB: declare + assign separately (shellcheck SC2155 — a combined
+    # export+command-substitution assign would mask the return value).
+    local discovery_prefix topic_prefix
+    discovery_prefix="$(bashio::config 'mqtt.discovery_prefix')"
+    topic_prefix="$(bashio::config 'mqtt.prefix')"
+    export MQTT_DISCOVERY_PREFIX="${discovery_prefix}"
+    export MQTT_TOPIC_PREFIX="${topic_prefix}"
     if [ -n "${username}" ]; then export MQTT_USERNAME="${username}"; fi
     if [ -n "${password}" ]; then export MQTT_PASSWORD="${password}"; fi
     if [ "${ssl}" = "true" ] || [ "${ssl}" = "1" ]; then export MQTT_SSL=true; fi
